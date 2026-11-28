@@ -582,7 +582,7 @@ test('every constant of the spec exists with its value', () => {
   const want = {
     TUTOR_TOOL: 'tinker_tutor', TUTOR_MAX_BYTES: 120_000, TUTOR_TOPIC_MAX: 48, TUTOR_NAME_MAX: 40, TUTOR_SAMPLES: 2, TUTOR_TEMPERATURE: 0.3,
     TUTOR_REPLY_TOKENS: 160, TUTOR_MAX_TAUGHT: 24, TUTOR_TEXT_BYTES: 600, TUTOR_SHOWN_BYTES: 300, TUTOR_GUIDE_BYTES: 400, TUTOR_EXPLAIN_BYTES: 800,
-    TUTOR_TEACHER_ANSWER_BYTES: 600, TUTOR_TEACHER_MAX_TOKENS: 800, TUTOR_TEACHER_PROMPT_MAX_BYTES: 6000, TUTOR_RETRY_LINE: 'Now answer the first question again.',
+    TUTOR_TEACHER_ANSWER_BYTES: 600, TUTOR_TEACHER_MAX_TOKENS: 2000, TUTOR_TEACHER_PROMPT_MAX_BYTES: 6000, TUTOR_RETRY_LINE: 'Now answer the first question again.',
     TUTOR_MIN_EXAMPLES: 10, DEFAULT_TUTOR_PER_DAY: 1, DEFAULT_TUTOR_TEACHER_USD: 1, TUTOR_HARD_TEACHER_USD: 3, TUTOR_STUDENT_CONCURRENCY: 4,
     TUTOR_TEACH_CONCURRENCY: 1, TUTOR_STUDENT_TIMEOUT_MS: 45_000, TUTOR_TEACHER_TIMEOUT_MS: 90_000, TUTOR_CALL_ATTEMPTS: 3, TUTOR_UNANSWERED_MAX: 0.10,
     TUTOR_FIRST_SLICE_MS: 240_000, TUTOR_SLICE_MS: 700_000, TUTOR_LEASE_MS: 14 * 60_000, TUTOR_LIVE_MS: 15 * 60_000, TUTOR_TEACH_UNTIL_MS: 3 * 3600_000,
@@ -1034,10 +1034,10 @@ test('the teacher\'s calls never contain a held back question or value, and a pr
       assert.ok(!text.includes(p), 'a held back prompt reached the teacher')
       assert.ok(!text.includes(q.expected), 'a held back value reached the teacher')
     }
-    // one request, JSON mode, exactly 800 tokens, the lowest effort the model lists, the same two messages
+    // one request, JSON mode, exactly 2000 tokens, the lowest effort the model lists, the same two messages
     assert.deepEqual(body.messages.map(m => m.role), ['system', 'user'])
     assert.ok([tutor.TUTOR_GUIDE_SYSTEM, tutor.TUTOR_EXPLAIN_SYSTEM].map(s => `${s}${tutor.JSON_ONLY_SUFFIX}`).includes(body.messages[0].content))
-    assert.equal(body.max_tokens, 800)
+    assert.equal(body.max_tokens, 2000)
     assert.deepEqual(body.reasoning, { effort: 'none' })
     assert.deepEqual(body.response_format, { type: 'json_object' })
     const bytes = body.messages.reduce((a, m) => a + Buffer.byteLength(m.content), 0)
@@ -1167,10 +1167,10 @@ test('a real cost above the worst case stops teaching and is stored, and three t
   db.handler = (text, values) => lab.handle(text, values)
   openrouter.resetModelCatalog()
   process.env = { ...BASE_ENV }
-  const truncated = (body, json) => json({ model: TEACHER, choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { cost: 0.0007, prompt_tokens: 500, completion_tokens: 800 } })
+  const truncated = (body, json) => json({ model: TEACHER, choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { cost: 0.0007, prompt_tokens: 500, completion_tokens: 2000 } })
   const second = await runLesson({ teacher: truncated })
   assert.equal(second.net.teacher.length, 3)
-  assert.equal(theLesson().stop_reason, 'teacher answers do not fit 800 tokens')
+  assert.equal(theLesson().stop_reason, 'teacher answers do not fit 2000 tokens')
   assert.equal(theLesson().teacher_calls, 3)
   assert.ok(Math.abs(theLesson().teacher_usd - 0.0021) < 1e-9, 'every truncated call counted at its billed cost')
   assert.equal(lab.modelCalls.filter(c => c.model_id === TEACHER).length, 3)
@@ -1993,7 +1993,7 @@ test('a teacher call marked as sent by a request that died is settled at the sta
 test('a lost teacher call is settled before a new one is reserved, so a deferred miss cannot take the teacher past its cap', async () => {
   // Every call is billed at exactly the most the lab computes for it. The first reply fails once (that miss is deferred),
   // and the request dies during the second teacher call. The cap has room for 3 calls and a bit.
-  configure({ LAB_TUTOR_TEACHER_USD: '0.014' })
+  configure({ LAB_TUTOR_TEACHER_USD: '0.03' })
   const pricing = (await openrouter.getModelCapabilities(TEACHER).catch(() => null))?.pricing
   const teacher = body => {
     const bytes = body.messages.reduce((a, m) => a + Buffer.byteLength(m.content), 0)

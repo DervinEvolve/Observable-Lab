@@ -65,8 +65,8 @@ export const TUTOR_SHOWN_BYTES = 300
 export const TUTOR_GUIDE_BYTES = 400
 export const TUTOR_EXPLAIN_BYTES = 800
 export const TUTOR_TEACHER_ANSWER_BYTES = 600
-/** The exact output limit of one teacher call, reasoning included. */
-export const TUTOR_TEACHER_MAX_TOKENS = 800
+/** The exact output limit of one teacher call, reasoning included (leaves room for low-effort thinking plus JSON). */
+export const TUTOR_TEACHER_MAX_TOKENS = 2000
 /** The bytes of the final request body's messages, system and the JSON-only suffix included. */
 export const TUTOR_TEACHER_PROMPT_MAX_BYTES = 6000
 export const TUTOR_SYSTEM_MAX_BYTES = 1200
