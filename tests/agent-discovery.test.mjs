@@ -266,3 +266,16 @@ test('static discovery files, index.html, trust pages, findings.html, and vercel
     assert.equal(re.test(keep), false, `404 catch-all must not match ${keep}`)
   }
 })
+
+test('root middleware.js rewrites / to summary for Accept: text/markdown and passes browsers through', async () => {
+  const mw = await import(pathToFileURL(join(root, 'middleware.js')).href)
+  assert.equal(mw.config.matcher, '/')
+
+  const mdRes = mw.default(new Request('https://observable-lab.vercel.app/', { headers: { Accept: 'text/markdown, text/html;q=0.5' } }))
+  assert.equal(mdRes.headers.get('x-middleware-rewrite'), 'https://observable-lab.vercel.app/api/experiment/agent?action=summary')
+  assert.equal(mdRes.headers.get('x-middleware-next'), null)
+
+  const htmlRes = mw.default(new Request('https://observable-lab.vercel.app/', { headers: { Accept: 'text/html,application/xhtml+xml' } }))
+  assert.equal(htmlRes.headers.get('x-middleware-next'), '1')
+  assert.equal(htmlRes.headers.get('x-middleware-rewrite'), null)
+})
