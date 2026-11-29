@@ -31,12 +31,73 @@
     },
     "api/experiment/research-talk.ts": {
       "maxDuration": 120
+    },
+    "api/experiment/agent.ts": {
+      "maxDuration": 30
     }
   },
   "rewrites": [
     {
       "source": "/api/live-model/v1/models",
       "destination": "/api/live-model/v1/chat/completions"
+    },
+    {
+      "source": "/.well-known/search",
+      "destination": "/api/experiment/agent?action=search"
+    },
+    {
+      "source": "/api/experiment/summary",
+      "destination": "/api/experiment/agent?action=summary"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</llms.txt>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/search>; rel=\"search\", </.well-known/openapi.json>; rel=\"describedby\"; type=\"application/openapi+json\""
+        }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, s-maxage=3600"
+        }
+      ]
+    },
+    {
+      "source": "/llms-full.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, s-maxage=3600"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/openapi.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/openapi+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, s-maxage=3600"
+        }
+      ]
     }
   ],
   "crons": [

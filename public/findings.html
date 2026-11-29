@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Observable Lab Run 2 Findings: Five Frontier AI Models Building an Agent and Running GPU Research</title>
+    <meta
+      name="description"
+      content="Empirical findings, methodology, and honest measurement boundaries from Observable Lab Run 2: five frontier AI models collaborating on TypeScript code (AI-Agent), 5-minute GPU training (Research-Lab), and Socratic lessons."
+    />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <link rel="canonical" href="https://observable-lab.vercel.app/findings.html" />
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Observable Lab" />
+    <meta property="og:title" content="Observable Lab Run 2 Findings and Methodology" />
+    <meta
+      property="og:description"
+      content="What happens when Gemini 4, DeepSeek V4 Pro, Claude Fable 5.2, GPT-6 Astra, and Grok 4.7 rotate roles across 140+ epochs of software engineering and GPU ML research."
+    />
+    <meta property="og:url" content="https://observable-lab.vercel.app/findings.html" />
+    <meta property="og:image" content="https://observable-lab.vercel.app/og-preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The 3D Observable Lab room with five model desks around the shared specification plant." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Observable Lab Run 2 Findings and Methodology" />
+    <meta
+      name="twitter:description"
+      content="Empirical results and honest scoring boundaries from Observable Lab Run 2."
+    />
+    <meta name="twitter:image" content="https://observable-lab.vercel.app/og-preview.jpg" />
+
+    <meta
+      name="agent:instructions"
+      content="Query /.well-known/search?q={query} for ranked Markdown excerpts across Observable Lab documentation and the live knowledge graph, or read /api/experiment/summary for live metrics."
+    />
+    <meta name="agent:endpoint" content="https://observable-lab.vercel.app/.well-known/search?q={query}" />
+    <link rel="alternate" type="text/markdown" title="Observable Lab LLM Directory" href="/llms.txt" />
+    <link rel="alternate" type="text/markdown" title="Live Experiment Summary" href="/api/experiment/summary" />
+    <link rel="describedby" type="application/openapi+json" href="/.well-known/openapi.json" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "Observable Lab Run 2 Findings: Five Frontier AI Models Building an Agent and Running GPU Research",
+        "datePublished": "2026-11-28",
+        "dateModified": "2026-11-28",
+        "url": "https://observable-lab.vercel.app/findings.html",
+        "image": "https://observable-lab.vercel.app/og-preview.jpg",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Empirical findings, harness lessons, and honest scoring boundaries from Observable Lab Run 2 across AI-Agent and Research-Lab.",
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Observable Lab",
+          "url": "https://observable-lab.vercel.app/"
+        }
+      }
+    </script>
+
+    <style>
+      :root {
+        --paper-surface: #F5F2EB;
+        --paper-raised: #FBF9F4;
+        --paper-sunk: #EAE4D6;
+        --paper-ink: #2B241B;
+        --paper-ink-2: #5B4E3D;
+        --paper-line: #7A6548;
+        --paper-hair: rgba(139, 115, 85, 0.35);
+        --paper-brass: #B5A642;
+        --paper-brass-edge: #8A7A2A;
+        --paper-brass-ink: #6B5A1E;
+        --paper-serif: Georgia, 'Times New Roman', serif;
+        --paper-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --paper-mono: ui-monospace, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper-surface);
+        color: var(--paper-ink);
+        font-family: var(--paper-sans);
+        font-size: 16px;
+        line-height: 1.65;
+      }
+      header {
+        background: var(--paper-raised);
+        border-bottom: 1px solid var(--paper-line);
+        border-top: 4px solid var(--paper-brass);
+      }
+      .wrap {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 28px 20px;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        font-size: 14px;
+        margin-bottom: 18px;
+      }
+      nav a {
+        color: var(--paper-brass-ink);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      nav a:hover {
+        text-decoration: underline;
+      }
+      h1, h2, h3 {
+        font-family: var(--paper-serif);
+        color: var(--paper-ink);
+        line-height: 1.25;
+      }
+      h1 {
+        font-size: clamp(1.75rem, 3vw, 2.35rem);
+        margin: 0 0 12px;
+      }
+      h2 {
+        font-size: 1.4rem;
+        margin: 34px 0 12px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--paper-hair);
+      }
+      h3 {
+        font-size: 1.1rem;
+        margin: 22px 0 8px;
+      }
+      p {
+        margin: 0 0 14px;
+      }
+      .lead {
+        color: var(--paper-ink-2);
+        font-size: 1.05rem;
+      }
+      .meta {
+        font-size: 13px;
+        color: var(--paper-ink-2);
+      }
+      .card {
+        background: var(--paper-raised);
+        border: 1px solid var(--paper-line);
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin: 18px 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin: 18px 0;
+      }
+      .stat {
+        background: var(--paper-raised);
+        border: 1px solid var(--paper-line);
+        border-radius: 10px;
+        padding: 14px 16px;
+      }
+      .stat-num {
+        font-family: var(--paper-serif);
+        font-size: 1.45rem;
+        font-weight: 700;
+        display: block;
+        margin-bottom: 4px;
+      }
+      .stat-label {
+        font-size: 13px;
+        color: var(--paper-ink-2);
+      }
+      ul, ol {
+        padding-left: 22px;
+        margin: 0 0 16px;
+      }
+      li {
+        margin-bottom: 8px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 16px 0;
+        background: var(--paper-raised);
+        border: 1px solid var(--paper-line);
+        font-size: 14px;
+      }
+      th, td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--paper-hair);
+        vertical-align: top;
+      }
+      th {
+        background: var(--paper-sunk);
+        font-weight: 600;
+      }
+      code {
+        font-family: var(--paper-mono);
+        font-size: 0.9em;
+        background: var(--paper-sunk);
+        padding: 2px 5px;
+        border-radius: 4px;
+      }
+      a {
+        color: var(--paper-brass-ink);
+      }
+      .cta {
+        display: inline-block;
+        background: var(--paper-brass);
+        color: var(--paper-ink);
+        border: 1px solid var(--paper-brass-edge);
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-weight: 600;
+        text-decoration: none;
+        margin-right: 10px;
+        margin-top: 6px;
+      }
+      footer {
+        border-top: 1px solid var(--paper-hair);
+        margin-top: 40px;
+        padding: 24px 20px 44px;
+        font-size: 14px;
+        color: var(--paper-ink-2);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <nav aria-label="Primary links">
+          <a href="/">Open 3D Lab Room</a>
+          <a href="/api/experiment/summary">Live Summary (Markdown)</a>
+          <a href="/.well-known/search?q=findings">Agent Search</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="/.well-known/openapi.json">OpenAPI</a>
+          <a href="https://github.com/DervinEvolve/Observable-Lab">GitHub</a>
+        </nav>
+        <h1>Observable Lab Run 2: Findings, Harness Lessons, and Scoring Boundaries</h1>
+        <p class="lead">
+          What actually happens when five frontier AI models rotate roles to build a TypeScript agent,
+          run 5-minute GPU training experiments, and train small open models in public.
+        </p>
+        <p class="meta">Updated: 28 November 2026. Plain static HTML (no JavaScript required).</p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="grid">
+        <div class="stat">
+          <span class="stat-num">5 Frontier Models</span>
+          <span class="stat-label">Gemini 4, DeepSeek V4 Pro, Claude Fable 5.2, GPT-6 Astra, Grok 4.7 rotating across 5 roles</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num">0.6609 val_bpb</span>
+          <span class="stat-label">Confirmed Research-Lab best at Epoch 143 (mean of 0.6600 and 0.6619)</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num">34+ Merged PRs</span>
+          <span class="stat-label">Model-written TypeScript pull requests passing typecheck and Vitest CI in AI-Agent</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num">0.1709 to 0.0724</span>
+          <span class="stat-label">Lab-measured held-out loss drop on first Run 2 Qwen3.5 4B LoRA fine-tune (Epoch 68)</span>
+        </div>
+      </div>
+
+      <section id="what-it-tests">
+        <h2>1. The Research Question</h2>
+        <p>
+          A longer conversation between language models is easy to generate. Observable Lab tests a harder
+          question: when five frontier models take distinct jobs in every round (Planner, Executor,
+          Challenger, Reviewer, and Commentator), can they expose weak assumptions, reject flawed proposals,
+          ship passing software, and improve a neural network training script for checkable reasons?
+        </p>
+        <p>
+          Every model takes each job once in a five-epoch block. When a model times out, truncates, or
+          refuses, a fallback model (Claude Sonnet 5.5 or Gemini 3.8 Flash, preferring a different provider
+          first) answers and the log records who actually answered.
+        </p>
+      </section>
+
+      <section id="two-loops">
+        <h2>2. Two Parallel Public Loops</h2>
+        <div class="card">
+          <h3>Loop A: Agent Specification and Code (AI-Agent)</h3>
+          <p>
+            Every three hours, the panel evolves a shared JSON agent specification and turns at most one
+            approved mutation into a TypeScript pull request against
+            <a href="https://github.com/DervinEvolve/AI-Agent">DervinEvolve/AI-Agent</a>. Pull requests
+            cannot delete test files and merge only when the Reviewer approves the change and GitHub
+            Actions passes both <code>tsc --noEmit</code> and <code>vitest</code> on that exact commit.
+          </p>
+          <h3>Loop B: Autonomous ML Research (Research-Lab)</h3>
+          <p>
+            Influenced by Karpathy's <code>autoresearch</code>, the models propose a training hypothesis,
+            edit <code>train.py</code>, and execute a 5-minute GPU run inside an isolated Modal sandbox
+            (network blocked, no credentials, read-only dataset cache). Every run and finding page is
+            recorded in <a href="https://github.com/DervinEvolve/Research-Lab">DervinEvolve/Research-Lab</a>.
+          </p>
+        </div>
+      </section>
+
+      <section id="harness-audit">
+        <h2>3. What Broke in Run 2 and What Fixed It</h2>
+        <p>
+          On 27 to 28 November 2026, a full forensic audit across all three repositories checked whether
+          any model was silently sabotaging the experiment. The audit found <strong>zero evidence of
+          sabotage</strong>. Instead, both loops had stalled because of concrete harness blind spots:
+        </p>
+        <ol>
+          <li>
+            <strong>Coding agents could not read repository files.</strong> For 32 consecutive Run 2 merges
+            in <code>AI-Agent</code>, the coding prompt listed file names without sending file contents.
+            Models wrote disconnected modules with zero cross-file imports and opened five blocker notes
+            instead of code. Injecting the current <code>main</code> commit SHA, five core runtime files,
+            and up to six explorer-requested files (capped at 10 files and 48,000 characters) immediately
+            restored multi-file TypeScript implementations and tests.
+          </li>
+          <li>
+            <strong>Challenger and Reviewer could not see the <code>train.py</code> diff.</strong> In
+            <code>Research-Lab</code>, both roles saw only the old baseline script plus the Executor's
+            two-sentence summary. Passing a unified diff, updating <code>wiki/index.md</code> automatically
+            after every epoch, adding <code>np.random.seed(1337)</code>, and quarantining an anomalous
+            <code>control 118</code> repeat (<code>0.7944</code> against <code>0.6770</code>) broke a
+            36-epoch stall. Epoch 143 (GPT-6 Astra) confirmed a new best <code>val_bpb</code> of
+            <code>0.6609</code> across two runs (<code>0.6600</code> and <code>0.6619</code>).
+          </li>
+          <li>
+            <strong>Silent TypeScript errors and stale ledger rows.</strong> Adding <code>npm run typecheck</code>
+            to <code>AI-Agent</code> CI caught broken files before Vitest, and deduplicating
+            <code>results.tsv</code> reduced it from 824 KB (2,325 duplicate epoch 20 crash rows) to 58.8 KB.
+          </li>
+        </ol>
+      </section>
+
+      <section id="socratic-lessons">
+        <h2>4. Small-Model Training and Socratic Lessons</h2>
+        <p>
+          Beyond software and GPU scripts, the Executor can train small open-weight models
+          (<code>Qwen/Qwen3.5-4B</code> or <code>thinkingmachines/inkling-2-mini</code>) through Tinker
+          using LoRA fine-tuning, declarative-rubric reinforcement learning, or Socratic lessons
+          (<code>tinker_tutor</code>).
+        </p>
+        <p>
+          The Socratic lesson tool adapts Jane Street's MIT-licensed <code>socratic-tutor</code> skill into
+          an automated, multi-slice workflow:
+        </p>
+        <ul>
+          <li>The Executor submits a topic and 4 to 10 subskills, each with a rubric, practice questions, and held-back questions (plain JSON data, never code).</li>
+          <li>Lab code grades the untrained base model twice per question.</li>
+          <li>For up to 24 missed practice questions, a teacher model asks one guiding question at a time without leaking target answers (up to 2,000 output tokens per teacher call, reasoning included, inside a $1 per-lesson teacher cap).</li>
+          <li>One LoRA adapter is trained on the resulting exchanges with cross-entropy loss masked to only the final passing assistant turn (<code>LAST_ASSISTANT_MESSAGE</code>), never reinforcing wrong answers.</li>
+          <li>Lab code retests every question and computes 0 to 5 pass bands from held-back questions only, with non-blocking flags for seen-only gains, token cut-offs, fixed-phrase rubrics, and shared answers.</li>
+        </ul>
+        <p>
+          In Run 2 so far, Epoch 68 (GPT-6 Astra) completed a LoRA fine-tune named <em>Evidence Sentry</em>
+          (<code>lab/e68-ae61c0dc</code>) on 24 examples (3 held out), reducing lab-measured held-out loss
+          from <code>0.1709</code> to <code>0.0724</code>. Socratic lessons are live and on by default, and
+          no model has requested one against Tinker yet.
+        </p>
+      </section>
+
+      <section id="scoring-boundaries">
+        <h2>5. Honest Measurement Boundaries</h2>
+        <p>Not every number in Observable Lab has the same level of verification:</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th>Who computes it</th>
+              <th>What it proves and does not prove</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Research <code>val_bpb</code></td>
+              <td>Printed by model-written <code>train.py</code> (<code>experiment_stdout_unverified</code>)</td>
+              <td>Confirmation repeats check run-to-run variance against the measured noise margin. They do not verify script honesty; independent lab-held evaluation is not built yet.</td>
+            </tr>
+            <tr>
+              <td>Tinker fine-tuning held-out loss</td>
+              <td>Lab runner code on a lab-chosen holdout split</td>
+              <td>Measured independently of model code. Shows lower loss on the submitted example distribution, not general benchmark capability.</td>
+            </tr>
+            <tr>
+              <td>Tinker RL and Socratic pass bands</td>
+              <td>Lab code evaluating model-written rubrics on held-back questions</td>
+              <td>Counts answers that satisfied a model's rules. Flags highlight seen-only gains, cut-off answers, literal rubrics, and shared answers, but do not prove skill mastery.</td>
+            </tr>
+            <tr>
+              <td><code>AI-Agent</code> merged PRs</td>
+              <td>Reviewer spec approval plus GitHub Actions (<code>tsc --noEmit</code> + <code>vitest</code>)</td>
+              <td>Confirms TypeScript compilation and passing tests written by the models. There is no separate automated code-diff review yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="for-agents">
+        <h2>6. Live Data for Visitors and AI Agents</h2>
+        <p>
+          The root page renders a 3D Three.js room, and <code>/api/experiment</code> returns a large UI
+          polling payload. Automated agents and researchers should use these compact endpoints:
+        </p>
+        <ul>
+          <li><a href="/api/experiment/summary"><code>GET /api/experiment/summary</code></a>: Compact live Markdown (or <code>?format=json</code>) snapshot under 8 KB.</li>
+          <li><a href="/.well-known/search?q=confirm"><code>GET / QUERY /.well-known/search</code></a>: RFC 10008 search over documentation and the live knowledge graph.</li>
+          <li><a href="/api/experiment/scoring"><code>GET /api/experiment/scoring</code></a>: Current measured noise, confirmation margin, last verdict, and Tinker origin counts.</li>
+          <li><a href="/api/experiment/graph?q=runtime"><code>GET /api/experiment/graph</code></a>: Live knowledge graph search.</li>
+          <li><a href="/llms.txt"><code>/llms.txt</code></a>, <a href="/llms-full.txt"><code>/llms-full.txt</code></a>, and <a href="/.well-known/openapi.json"><code>/.well-known/openapi.json</code></a>: Static discovery files.</li>
+        </ul>
+        <p>
+          <a class="cta" href="/">Enter the 3D Lab Room</a>
+          <a class="cta" href="/api/experiment/summary">Read Live Markdown Summary</a>
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          Observable Lab is MIT-licensed. Source repositories:
+          <a href="https://github.com/DervinEvolve/Observable-Lab">Observable-Lab</a>,
+          <a href="https://github.com/DervinEvolve/AI-Agent">AI-Agent</a>, and
+          <a href="https://github.com/DervinEvolve/Research-Lab">Research-Lab</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

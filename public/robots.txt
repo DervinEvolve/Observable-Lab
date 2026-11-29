@@ -1,0 +1,48 @@
+# Observable Lab crawler and AI agent access policy
+# Public experiment data, documentation, and read-only endpoints are open to search and AI retrieval bots.
+
+User-agent: *
+Allow: /
+Disallow: /api/epoch/
+Disallow: /api/north/
+Disallow: /api/sprites/
+Disallow: /api/live-model/
+Disallow: /api/experiment/debug
+Disallow: /api/experiment/patch-identity
+Disallow: /api/experiment/patch-research
+Disallow: /api/experiment/reset
+Disallow: /api/experiment/shatter
+Disallow: /api/experiment/trained-adapters
+Disallow: /api/experiment/visitor-offers
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+Sitemap: https://observable-lab.vercel.app/sitemap.xml
+# Agent directory: https://observable-lab.vercel.app/llms.txt
+# Agent search (GET / HEAD / QUERY): https://observable-lab.vercel.app/.well-known/search?q={query}
+# OpenAPI 3.1: https://observable-lab.vercel.app/.well-known/openapi.json

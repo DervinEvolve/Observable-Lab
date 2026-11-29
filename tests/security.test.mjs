@@ -90,6 +90,9 @@ const PUBLIC_ROUTES = {
   // A visitor offers a conversation, or takes one back (api/experiment/chat-offer.ts).
   // Public by design; with offers off an offer is refused before the database; tests/visitor-offers.test.mjs holds it to that.
   'experiment/chat-offer': ['POST'],
+  // Public read-only agent summary (/api/experiment/summary) and RFC 10008 search (/.well-known/search).
+  // Exposes only public summary stats and docs/graph search; tests/agent-discovery.test.mjs holds it to that.
+  'experiment/agent': ['GET'],
 }
 // Routes authorised by a scoped key the lab itself issues (the lab model
 // endpoint, api/_lib/live-model.ts). They are neither public nor operator

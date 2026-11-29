@@ -1,0 +1,209 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Observable Lab Public API",
+    "version": "2.0.0",
+    "summary": "Public read-only APIs and agent search endpoints for Observable Lab.",
+    "description": "Read-only observer endpoints for the Observable Lab multi-agent AI research experiment. No API key is required. For AI agents, start with /api/experiment/summary or /.well-known/search instead of polling the full /api/experiment UI payload.",
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://observable-lab.vercel.app",
+      "description": "Production deployment"
+    }
+  ],
+  "paths": {
+    "/api/experiment/summary": {
+      "get": {
+        "operationId": "getExperimentSummary",
+        "summary": "Compact live snapshot of Classic, Research, Tinker adapters, and Socratic lessons",
+        "description": "Returns a compact (< 8 KB) live summary of active experiments in Markdown (default) or JSON.",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["markdown", "json"] },
+            "description": "Response format override. Defaults to text/markdown unless Accept prefers application/json."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live summary snapshot",
+            "content": {
+              "text/markdown": { "schema": { "type": "string" } },
+              "application/json": { "schema": { "type": "object" } }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/search": {
+      "get": {
+        "operationId": "searchSiteGet",
+        "summary": "Search Observable Lab documentation, findings, and live knowledge graph",
+        "description": "RFC 10008 and Cloudflare Search-for-Agents compatible search endpoint. Returns up to 10 ranked Markdown passages with source URLs and relevance scores. Also supports HEAD and HTTP QUERY (text/plain or application/json).",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "description": "Keywords or natural-language search query."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked Markdown search results",
+            "headers": {
+              "Accept-Query": {
+                "description": "Supported RFC 10008 QUERY body media types",
+                "schema": { "type": "string", "example": "text/plain, application/json" }
+              }
+            },
+            "content": {
+              "text/markdown": { "schema": { "type": "string" } },
+              "application/json": { "schema": { "type": "object" } }
+            }
+          },
+          "400": { "description": "Missing or empty query parameter" }
+        }
+      }
+    },
+    "/api/experiment/scoring": {
+      "get": {
+        "operationId": "getScoringStatus",
+        "summary": "Research confirmation noise, margin, last verdict, and Tinker origin statistics",
+        "responses": {
+          "200": {
+            "description": "Scoring status JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment/graph": {
+      "get": {
+        "operationId": "getKnowledgeGraph",
+        "summary": "Query or fetch the Classic loop knowledge graph",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 120 },
+            "description": "Keyword search across stored nodes and turns."
+          },
+          {
+            "name": "focus",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 160 },
+            "description": "Node ID to inspect its local neighborhood."
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 3, "default": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Knowledge graph JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment": {
+      "get": {
+        "operationId": "getExperimentState",
+        "summary": "Full UI polling state for Classic or Research mode",
+        "description": "Use mode=research for the compact Research-Lab state. Without mode, returns the full Classic UI payload (large; prefer /api/experiment/summary for agent reads).",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["research"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Experiment state JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment/trained-chat": {
+      "get": {
+        "operationId": "getTrainedAdapters",
+        "summary": "List live fine-tuned Tinker adapters and visitor chat status",
+        "responses": {
+          "200": {
+            "description": "Trained adapters list and chat configuration",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment/code-contributions": {
+      "get": {
+        "operationId": "getCodeContributions",
+        "summary": "List model-authored pull requests to AI-Agent",
+        "responses": {
+          "200": {
+            "description": "Code contributions JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment/activity": {
+      "get": {
+        "operationId": "getExperimentActivity",
+        "summary": "Recent role turns, web citations, and tool runs",
+        "responses": {
+          "200": {
+            "description": "Activity feed JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/experiment/lesson": {
+      "get": {
+        "operationId": "getSocraticLesson",
+        "summary": "Full record or subskill questions of one Socratic lesson",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^e[0-9]+-[a-f0-9]{8}$" }
+          },
+          {
+            "name": "subskill",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 9 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Socratic lesson record or subskill questions JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": { "description": "Invalid slug or subskill index" },
+          "404": { "description": "No such lesson" }
+        }
+      }
+    }
+  }
+}

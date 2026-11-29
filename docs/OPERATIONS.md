@@ -1006,7 +1006,7 @@ With both off nothing changes: the research epoch sends the same requests and st
 
 **Public state.** `GET /api/experiment?mode=research` carries `current_spec.meta.research.scoring`, the `research` field of `GET /api/experiment` carries `scoring` once there is one, and `GET /api/experiment/scoring` gives the margin with its floor, its ceiling and which of them it is now (`margin_basis`), the noise with its sample count, the last verdict and the newest twelve repeats. None of them has a dollar amount.
 
-**Vercel functions.** One new function, `api/experiment/scoring.ts` (the project now has 26; it needs no entry in `vercel.json`, because it only reads two tables and answers). It is public and read-only, like the other observer routes, and with both switches off it reads nothing.
+**Vercel functions.** One new function, `api/experiment/scoring.ts` (the project now has 27; it needs no entry in `vercel.json`, because it only reads two tables and answers). It is public and read-only, like the other observer routes, and with both switches off it reads nothing.
 
 **What I check after turning it on.**
 
@@ -1025,6 +1025,15 @@ With both off nothing changes: the research epoch sends the same requests and st
 With it on, every Tinker training run and adapter is labelled by where its examples came from: `written by the models` when a model wrote them into its request, or `public dataset <repository>@<commit>` when the lab read them from the dataset shelf. The label is worked out from the run's row (it has a stored `dataset_source` only for a shelf dataset, stored before anything is sent to the runner, and a run whose source could not be stored is closed without being started), so it covers the runs made before the switch too and needs no new column. It appears as `origin` on each adapter in `GET /api/experiment/trained-chat` and the operator's `GET /api/experiment/trained-adapters`; as a "Data origin" line under the adapter in the chat panel; at the end of the stored line of a training run in `tool_runs` and in its `detail.dataset.origin`; and as a summary in `GET /api/experiment/scoring`: for each origin, the number of runs that reached the runner, how many finished with both losses measured, and the median held-out loss before and after training, from the newest 500 runs. A row that was opened and closed before anything was sent to the runner (the runner said no, the dataset source could not be stored, the start was never confirmed) trained on nothing and is not counted under either origin. It changes nothing about what a model may train on, and whether a dataset adapter is offered in the visitor chat is still `LAB_TRAINED_CHAT_DATASET_ADAPTERS`.
 
 To check: `curl -sS "$HOST/api/experiment/scoring"` has `"tinker_origin": {"enabled": true, "origins": [...]}` with two rows. With no training run yet both rows have `runs: 0`. To turn it off, set it to anything but `true` and redeploy; nothing was stored, so nothing is left behind.
+
+## Agent discovery and search
+
+`api/experiment/agent.ts` is one new public read-only function (the project now has 27; `vercel.json` gives it 30 s). Two rewrites in `vercel.json` point to it:
+
+- `GET /api/experiment/summary` returns a compact live Markdown (or `?format=json`) summary of active Classic and Research epochs, live Tinker adapters, and the latest Socratic lesson. It never returns secrets, checkpoint paths, salts, dollar amounts, or visitor offer texts.
+- `GET`, `HEAD`, and `QUERY /.well-known/search` implement RFC 10008 site search (`Accept-Query: text/plain, application/json`) over static documentation passages and the live knowledge graph.
+
+Static discovery assets in `public/` (`robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, `.well-known/openapi.json`, `findings.html`, and `og-preview.jpg`) are served by Vercel CDN with no function invocation.
 
 ## Model proposals to this repository
 
