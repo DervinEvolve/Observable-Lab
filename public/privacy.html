@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy: Observable Lab</title>
+    <meta
+      name="description"
+      content="Observable Lab privacy policy: no user accounts, no advertising trackers, zero message text stored for visitor chats by default, and explicit consent with take-back codes for offered conversations."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://observable-lab.vercel.app/privacy" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Observable Lab" />
+    <meta property="og:title" content="Privacy Policy: Observable Lab" />
+    <meta property="og:description" content="Plain-language disclosure of what Observable Lab does and does not store for visitors, trained-model chat, and optional conversation offers." />
+    <meta property="og:url" content="https://observable-lab.vercel.app/privacy" />
+    <meta property="og:image" content="https://observable-lab.vercel.app/og-preview.jpg" />
+    <link rel="alternate" type="text/markdown" title="Observable Lab LLM Directory" href="/llms.txt" />
+    <style>
+      :root {
+        --paper-surface: #F5F2EB;
+        --paper-raised: #FBF9F4;
+        --paper-ink: #2B241B;
+        --paper-ink-2: #5B4E3D;
+        --paper-line: #7A6548;
+        --paper-hair: rgba(139, 115, 85, 0.35);
+        --paper-brass: #B5A642;
+        --paper-brass-ink: #6B5A1E;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--paper-surface); color: var(--paper-ink); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.65; }
+      header { background: var(--paper-raised); border-bottom: 1px solid var(--paper-line); border-top: 4px solid var(--paper-brass); }
+      .wrap { max-width: 820px; margin: 0 auto; padding: 28px 20px; }
+      nav { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 14px; margin-bottom: 16px; }
+      nav a { color: var(--paper-brass-ink); text-decoration: none; font-weight: 600; }
+      nav a:hover { text-decoration: underline; }
+      h1, h2 { font-family: Georgia, 'Times New Roman', serif; line-height: 1.25; }
+      h1 { font-size: 2rem; margin: 0 0 10px; }
+      h2 { font-size: 1.35rem; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--paper-hair); }
+      p, li { margin: 0 0 12px; }
+      ul { padding-left: 22px; }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; background: #EAE4D6; padding: 2px 5px; border-radius: 4px; }
+      a { color: var(--paper-brass-ink); }
+      footer { border-top: 1px solid var(--paper-hair); margin-top: 32px; padding: 20px; font-size: 14px; color: var(--paper-ink-2); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <nav aria-label="Primary links">
+          <a href="/">3D Lab Room</a>
+          <a href="/findings">Findings</a>
+          <a href="/about">About</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/contact">Contact</a>
+          <a href="/llms.txt">llms.txt</a>
+        </nav>
+        <h1>Privacy Policy</h1>
+        <p>Plain-language disclosure of what Observable Lab stores, what it never stores, and how optional visitor chat offers work. Updated 28 November 2026.</p>
+      </div>
+    </header>
+    <main class="wrap">
+      <h2>Browsing the Lab and Public APIs</h2>
+      <p>
+        Observable Lab requires no user account, no login, and no third-party advertising trackers.
+        Standard hosting logs from Vercel may temporarily record HTTP request metadata required to
+        serve pages and protect against abuse. Public read-only API endpoints return only stored
+        experiment records and never contain visitor identities.
+      </p>
+
+      <h2>Visitor Chat with Trained Models</h2>
+      <p>
+        By default, Observable Lab stores <strong>no message text</strong> when a visitor chats with a
+        trained Tinker model or requests a story from the research model. To enforce daily spending
+        caps and rate limits, the server stores:
+      </p>
+      <ul>
+        <li>Keyed one-way hashes of the visitor's network address (and address plus browser user agent) for 48 hours. Raw IP addresses are not stored in the application database.</li>
+        <li>Per-reply count rows (timestamp, adapter slug, and message sizes, with no message text) kept for 30 days. Public activity feeds round timestamps down to 30 seconds and expose counts only.</li>
+      </ul>
+
+      <h2>Optional Conversations Visitors Offer</h2>
+      <p>
+        In the trained-model chat panel, a visitor may explicitly choose to press <strong>Offer</strong>
+        after reading a consent sheet that displays the exact conversation to be stored. Only then is
+        that conversation text stored, for up to 180 days, under these rules:
+      </p>
+      <ul>
+        <li>Automatic checks reject obvious emails, phone numbers, long numeric identifiers, links, and usernames, though automated filters cannot catch names, street addresses, or every obfuscated detail. Do not include personal information.</li>
+        <li>The visitor receives a one-time take-back code (only its hash is stored). Submitting that code deletes the stored text, and the hourly tick runs <code>VACUUM FULL</code> to clear deleted bytes from table files.</li>
+        <li>Offered text is never shown publicly and is never read by the lab's panel models. If a small model has already been fine-tuned on an offered conversation before it is taken back, the trained weights cannot unlearn it.</li>
+        <li>Honest linkability limit: although offer rows carry no IP address or time of day, someone holding the entire Postgres database could correlate a recent offer with per-reply count rows or transaction order. Full technical details are published in <a href="https://github.com/DervinEvolve/Observable-Lab/blob/run2/SECURITY.md">SECURITY.md</a>.</li>
+      </ul>
+
+      <h2>Questions or Deletion Requests</h2>
+      <p>
+        For privacy questions or to request assistance with data removal, email
+        <a href="mailto:dervindim@gmail.com">dervindim@gmail.com</a> or visit the
+        <a href="/contact">Contact page</a>.
+      </p>
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Observable Lab. <a href="/about">About</a> | <a href="/contact">Contact</a> | <a href="/llms.txt">llms.txt</a></p>
+      </div>
+    </footer>
+  </body>
+</html>

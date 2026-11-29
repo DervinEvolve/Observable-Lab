@@ -146,7 +146,47 @@ test('agent route serves compact /api/experiment/summary in Markdown and JSON an
   assert.equal(postRes.headers['Allow'], 'GET, HEAD')
 })
 
-test('static discovery files, index.html, findings.html, and vercel.json are valid and free of em-dashes', () => {
+test('agent route serves Markdown 404s and read-only Streamable HTTP MCP (/mcp)', async () => {
+  // Markdown 404
+  const nfRes = mockRes()
+  await agentHandler({ method: 'GET', headers: { accept: 'text/markdown' }, query: { action: 'notfound', path: '/__ora-404-probe-nrg9fobz' } }, nfRes)
+  assert.equal(nfRes.code, 404)
+  assert.match(String(nfRes.headers['Content-Type']), /^text\/markdown/)
+  assert.equal(nfRes.headers['Vary'], 'Accept')
+  assert.ok(String(nfRes.body).length > 80)
+  assert.ok(String(nfRes.body).includes('/llms.txt'))
+  assert.ok(String(nfRes.body).includes('/sitemap.xml'))
+
+  // MCP GET discovery
+  const mcpInfo = mockRes()
+  await agentHandler({ method: 'GET', headers: {}, query: { action: 'mcp' } }, mcpInfo)
+  assert.equal(mcpInfo.code, 200)
+  assert.equal(mcpInfo.body.protocol, 'mcp')
+  assert.equal(mcpInfo.body.read_only, true)
+
+  // MCP initialize + tools/list + tools/call
+  const initRes = mockRes()
+  await agentHandler({ method: 'POST', headers: {}, query: { action: 'mcp' }, body: { jsonrpc: '2.0', id: 1, method: 'initialize' } }, initRes)
+  assert.equal(initRes.code, 200)
+  assert.equal(initRes.body.result.serverInfo.name, 'observable-lab')
+
+  const listRes = mockRes()
+  await agentHandler({ method: 'POST', headers: {}, query: { action: 'mcp' }, body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } }, listRes)
+  assert.equal(listRes.code, 200)
+  assert.deepEqual(listRes.body.result.tools.map(t => t.name), ['get_experiment_summary', 'search_lab', 'query_knowledge_graph'])
+
+  const callRes = mockRes()
+  await agentHandler({
+    method: 'POST',
+    headers: {},
+    query: { action: 'mcp' },
+    body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'search_lab', arguments: { query: 'socratic tutor' } } },
+  }, callRes)
+  assert.equal(callRes.code, 200)
+  assert.ok(callRes.body.result.content[0].text.includes('Socratic Lessons'))
+})
+
+test('static discovery files, index.html, trust pages, findings.html, and vercel.json are valid and free of em-dashes', () => {
   const required = [
     'index.html',
     'public/og-preview.jpg',
@@ -156,6 +196,9 @@ test('static discovery files, index.html, findings.html, and vercel.json are val
     'public/llms-full.txt',
     'public/.well-known/openapi.json',
     'public/findings.html',
+    'public/about.html',
+    'public/privacy.html',
+    'public/contact.html',
   ]
   for (const rel of required) {
     assert.ok(existsSync(join(root, rel)), `missing ${rel}`)
@@ -164,14 +207,34 @@ test('static discovery files, index.html, findings.html, and vercel.json are val
   const indexHtml = readFileSync(join(root, 'index.html'), 'utf8')
   assert.ok(indexHtml.includes('application/ld+json'))
   assert.ok(indexHtml.includes('og:image'))
+  assert.ok(indexHtml.includes('og:type'))
+  assert.ok(indexHtml.includes('rel="canonical"'))
   assert.ok(indexHtml.includes('name="agent:endpoint"'))
-  assert.ok(indexHtml.includes('<noscript>'))
+  assert.ok(indexHtml.includes('id="lab-static-overview"'))
+  const appText = indexHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  assert.ok(appText.length >= 800, `homepage raw HTML text too short (${appText.length} chars)`)
+  const ldMatch = indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)
+  assert.ok(ldMatch)
+  const ld = JSON.parse(ldMatch[1])
+  const org = ld['@graph'].find(n => n['@type'] === 'Organization')
+  assert.ok(org && org.contactPoint?.email === 'dervindim@gmail.com' && org.address?.['@type'] === 'PostalAddress')
   assert.doesNotMatch(indexHtml, /[\u2014\u2013]/, 'index.html should not contain em/en dashes')
 
-  const findingsHtml = readFileSync(join(root, 'public/findings.html'), 'utf8')
-  assert.ok(findingsHtml.includes('application/ld+json'))
-  assert.ok(findingsHtml.includes('rel="canonical"'))
-  assert.doesNotMatch(findingsHtml, /[\u2014\u2013]/, 'findings.html should not contain em/en dashes')
+  for (const page of ['public/findings.html', 'public/about.html', 'public/privacy.html', 'public/contact.html']) {
+    const html = readFileSync(join(root, page), 'utf8')
+    assert.ok(html.includes('rel="canonical"'), `${page} missing canonical`)
+    const visible = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    assert.ok(visible.length >= 700, `${page} visible text too short (${visible.length} chars)`)
+    assert.doesNotMatch(html, /[\u2014\u2013]/, `${page} should not contain em/en dashes`)
+  }
+
+  const llmsTxt = readFileSync(join(root, 'public/llms.txt'), 'utf8')
+  assert.ok(llmsTxt.includes('## When to use Observable Lab'))
 
   for (const textFile of ['public/llms.txt', 'public/llms-full.txt', 'public/robots.txt', 'api/_lib/agent-discovery.ts']) {
     const content = readFileSync(join(root, textFile), 'utf8')
@@ -182,9 +245,24 @@ test('static discovery files, index.html, findings.html, and vercel.json are val
   assert.equal(openapi.openapi, '3.1.0')
   assert.ok('/.well-known/search' in openapi.paths)
   assert.ok('/api/experiment/summary' in openapi.paths)
+  assert.ok('/mcp' in openapi.paths)
 
   const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'))
   assert.ok(vercel.rewrites.some(r => r.source === '/.well-known/search' && r.destination === '/api/experiment/agent?action=search'))
   assert.ok(vercel.rewrites.some(r => r.source === '/api/experiment/summary' && r.destination === '/api/experiment/agent?action=summary'))
-  assert.ok(vercel.headers.some(h => h.source === '/' && h.headers.some(x => x.key === 'Link' && x.value.includes('/llms.txt'))))
+  assert.ok(vercel.rewrites.some(r => r.source === '/mcp' && r.destination === '/api/experiment/agent?action=mcp'))
+  assert.ok(vercel.rewrites.some(r => r.source === '/' && Array.isArray(r.has) && r.has[0].key === 'accept'))
+  const rootHeaders = vercel.headers.find(h => h.source === '/')?.headers ?? []
+  assert.ok(rootHeaders.some(x => x.key === 'Vary' && x.value === 'Accept'))
+  assert.ok(rootHeaders.some(x => x.key === 'Link' && x.value.includes('/llms.txt')))
+
+  // Verify the Markdown 404 negative lookahead regex matches unknown paths only
+  const nfRule = vercel.rewrites.find(r => r.destination.includes('action=notfound'))
+  assert.ok(nfRule)
+  const re = new RegExp(`^/${nfRule.source.slice('/:path'.length)}$`)
+  assert.equal(re.test('/__ora-404-probe-nrg9fobz'), true)
+  assert.equal(re.test('/some/missing/page'), true)
+  for (const keep of ['/', '/llms.txt', '/llms-full.txt', '/sitemap.xml', '/robots.txt', '/api/experiment/scoring', '/assets/main.js', '/findings.html', '/.well-known/openapi.json']) {
+    assert.equal(re.test(keep), false, `404 catch-all must not match ${keep}`)
+  }
 })

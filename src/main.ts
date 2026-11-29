@@ -164,6 +164,7 @@ class ObservableLab {
 
     const app = document.getElementById('app')
     if (app) {
+      document.getElementById('lab-static-overview')?.remove()
       app.appendChild(this.renderer.domElement)
     }
 

@@ -608,3 +608,176 @@ export async function loadActiveGraphForSearch(): Promise<KnowledgeGraph | null>
     return null
   }
 }
+
+/** Markdown error body for HTTP 404 responses requested with Accept: text/markdown. */
+export function formatNotFoundMarkdown(rawPath: unknown): string {
+  const path = cleanLine(typeof rawPath === 'string' ? rawPath : '', 180)
+  const shown = path ? (path.startsWith('/') ? path : `/${path}`) : 'the requested path'
+  return [
+    '# 404 Not Found',
+    '',
+    `The page \`${shown}\` does not exist on Observable Lab.`,
+    '',
+    '## Useful Links',
+    `- Live Experiment Summary (Markdown): ${SITE_ORIGIN}/api/experiment/summary`,
+    `- Agent Directory (llms.txt): ${SITE_ORIGIN}/llms.txt`,
+    `- Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+    `- Agent Search (GET, HEAD, QUERY): ${SITE_ORIGIN}/.well-known/search?q=overview`,
+    `- Run 2 Findings: ${SITE_ORIGIN}/findings`,
+    `- About Observable Lab: ${SITE_ORIGIN}/about`,
+    `- OpenAPI 3.1 Spec: ${SITE_ORIGIN}/.well-known/openapi.json`,
+    '',
+  ].join('\n')
+}
+
+export const MCP_TOOLS = [
+  {
+    name: 'get_experiment_summary',
+    description: 'Return a compact live Markdown summary of Observable Lab Classic (AI-Agent), Research-Lab GPU runs, Tinker adapters, and Socratic lessons.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_lab',
+    description: 'Search Observable Lab documentation, Run 2 findings, scoring boundaries, and the live knowledge graph.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Keywords or natural-language question (1 to 200 characters).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'query_knowledge_graph',
+    description: 'Search nodes in the live Classic experiment knowledge graph (epochs, role turns, spec elements, conflicts, citations, and code contributions).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query (1 to 120 characters).' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum matches to return (default 6).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+] as const
+
+export interface McpRpcResponse {
+  status: number
+  body: Record<string, unknown> | null
+}
+
+/** Read-only Streamable HTTP JSON-RPC 2.0 handler for /mcp. */
+export async function handleMcpRpc(rawBody: unknown): Promise<McpRpcResponse> {
+  let msg: unknown = rawBody
+  if (typeof msg === 'string') {
+    try {
+      msg = JSON.parse(msg)
+    } catch {
+      return { status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON' } } }
+    }
+  }
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+    return { status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } } }
+  }
+  const req = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
+  const id = req.id === undefined ? null : req.id
+  if (req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+    return { status: 400, body: { jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' } } }
+  }
+
+  if (req.method === 'notifications/initialized' || req.method.startsWith('notifications/')) {
+    return { status: 202, body: null }
+  }
+  if (req.method === 'ping') {
+    return { status: 200, body: { jsonrpc: '2.0', id, result: {} } }
+  }
+  if (req.method === 'initialize') {
+    return {
+      status: 200,
+      body: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: '2025-03-26',
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'observable-lab', version: '2.0.0' },
+          instructions: 'Read-only MCP server for Observable Lab. Use get_experiment_summary for live status, search_lab for docs and findings, and query_knowledge_graph for live epoch records.',
+        },
+      },
+    }
+  }
+  if (req.method === 'tools/list') {
+    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } } }
+  }
+  if (req.method === 'tools/call') {
+    const params = req.params && typeof req.params === 'object' && !Array.isArray(req.params)
+      ? req.params as { name?: unknown; arguments?: unknown }
+      : {}
+    const name = typeof params.name === 'string' ? params.name : ''
+    const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+      ? params.arguments as Record<string, unknown>
+      : {}
+
+    if (name === 'get_experiment_summary') {
+      const summary = await buildLiveSummary()
+      return {
+        status: 200,
+        body: { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: formatSummaryMarkdown(summary) }] } },
+      }
+    }
+    if (name === 'search_lab') {
+      const q = cleanLine(args.query, SEARCH_MAX_QUERY_CHARS)
+      if (!q) {
+        return {
+          status: 200,
+          body: { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'Missing required argument: query' }] } },
+        }
+      }
+      const graph = await loadActiveGraphForSearch()
+      const payload = searchSiteContent(q, graph)
+      return {
+        status: 200,
+        body: { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: formatSearchMarkdown(payload) }] } },
+      }
+    }
+    if (name === 'query_knowledge_graph') {
+      const q = cleanLine(args.query, 120)
+      if (!q) {
+        return {
+          status: 200,
+          body: { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'Missing required argument: query' }] } },
+        }
+      }
+      const limit = typeof args.limit === 'number' && Number.isInteger(args.limit) ? Math.max(1, Math.min(10, args.limit)) : 6
+      const graph = await loadActiveGraphForSearch()
+      if (!graph) {
+        return {
+          status: 200,
+          body: { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'The live knowledge graph is currently unavailable. Try search_lab for documentation and findings.' }] } },
+        }
+      }
+      const hits = searchGraph(graph, q, limit).map(h => ({
+        id: h.node.id,
+        type: h.node.type,
+        label: cleanLine(h.node.label, 120),
+        epoch: h.node.epoch,
+        score: Math.round(h.score * 10) / 10,
+        detail: cleanLine(h.node.detail, 360),
+        url: `${SITE_ORIGIN}/api/experiment/graph?focus=${encodeURIComponent(h.node.id)}`,
+      }))
+      return {
+        status: 200,
+        body: { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ query: q, matches: hits }, null, 2) }] } },
+      }
+    }
+    return { status: 200, body: { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${cleanLine(name, 60)}` } } }
+  }
+
+  return { status: 200, body: { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${cleanLine(req.method, 60)}` } } }
+}

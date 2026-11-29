@@ -17,6 +17,30 @@
     }
   ],
   "paths": {
+    "/mcp": {
+      "get": {
+        "operationId": "getMcpInfo",
+        "summary": "Read-only MCP server discovery metadata",
+        "responses": {
+          "200": {
+            "description": "MCP server metadata JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "callMcpRpc",
+        "summary": "Read-only Streamable HTTP MCP JSON-RPC 2.0 endpoint",
+        "description": "Supports initialize, ping, tools/list, and tools/call for get_experiment_summary, search_lab, and query_knowledge_graph.",
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "202": { "description": "Notification accepted" }
+        }
+      }
+    },
     "/api/experiment/summary": {
       "get": {
         "operationId": "getExperimentSummary",

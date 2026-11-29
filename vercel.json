@@ -48,6 +48,48 @@
     {
       "source": "/api/experiment/summary",
       "destination": "/api/experiment/agent?action=summary"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/experiment/agent?action=mcp"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(.*)text/markdown(.*)"
+        }
+      ],
+      "destination": "/api/experiment/agent?action=summary"
+    },
+    {
+      "source": "/about",
+      "destination": "/about.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact.html"
+    },
+    {
+      "source": "/findings",
+      "destination": "/findings.html"
+    },
+    {
+      "source": "/:path((?!api/|assets/|logos/|models/|llms\\.txt|llms-full\\.txt|robots\\.txt|sitemap\\.xml|\\.well-known/|findings\\.html|about\\.html|privacy\\.html|contact\\.html|og-preview\\.jpg|index\\.html).+)",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(.*)text/markdown(.*)"
+        }
+      ],
+      "destination": "/api/experiment/agent?action=notfound&path=/:path"
     }
   ],
   "headers": [
@@ -55,8 +97,12 @@
       "source": "/",
       "headers": [
         {
+          "key": "Vary",
+          "value": "Accept"
+        },
+        {
           "key": "Link",
-          "value": "</llms.txt>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/search>; rel=\"search\", </.well-known/openapi.json>; rel=\"describedby\"; type=\"application/openapi+json\""
+          "value": "</llms.txt>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/search>; rel=\"search\", </.well-known/openapi.json>; rel=\"describedby\"; type=\"application/openapi+json\", </mcp>; rel=\"service-desc\""
         }
       ]
     },

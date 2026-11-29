@@ -1,18 +1,23 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import {
+  MCP_TOOLS,
+  SITE_ORIGIN,
   buildLiveSummary,
+  formatNotFoundMarkdown,
   formatSearchMarkdown,
   formatSummaryMarkdown,
+  handleMcpRpc,
   loadActiveGraphForSearch,
   parseSearchQuery,
   searchSiteContent,
 } from '../_lib/agent-discovery.js'
 
-// Public read-only agent discovery route, serving two paths via vercel.json rewrites:
+// Public read-only agent discovery route, serving four paths via vercel.json rewrites:
 //   GET  /api/experiment/summary           compact live Markdown (or JSON) summary
-//   GET  /.well-known/search?q=<query>     RFC 10008 agent search (GET, HEAD, QUERY)
-//   HEAD /.well-known/search               advertises Accept-Query headers
-//   QUERY /.well-known/search              RFC 10008 search with text/plain or JSON body
+//   GET  / (with Accept: text/markdown)    same compact live Markdown summary
+//   GET/HEAD/QUERY /.well-known/search     RFC 10008 agent search
+//   GET/HEAD <missing> (text/markdown)     HTTP 404 with Markdown error body
+//   GET/POST /mcp                          read-only Streamable HTTP MCP server
 //
 // No secrets, checkpoint paths, salts, dollar amounts, or visitor texts are
 // ever returned.
@@ -47,6 +52,58 @@ function sendEmpty(res: VercelResponse, code: number) {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const method = (req.method || 'GET').toUpperCase()
   const action = typeof req.query?.action === 'string' ? req.query.action.trim().toLowerCase() : 'summary'
+
+  if (action === 'notfound') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD')
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(405).json({ error: 'Method not allowed' })
+    }
+    res.setHeader('Vary', 'Accept')
+    res.setHeader('Cache-Control', 'no-store')
+    if (method === 'HEAD') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
+      return sendEmpty(res, 404)
+    }
+    if (wantsJson(req)) {
+      return res.status(404).json({
+        error: 'Not found',
+        docs: `${SITE_ORIGIN}/llms.txt`,
+        sitemap: `${SITE_ORIGIN}/sitemap.xml`,
+      })
+    }
+    return sendText(res, 404, 'text/markdown; charset=utf-8', formatNotFoundMarkdown(req.query?.path))
+  }
+
+  if (action === 'mcp') {
+    if (method === 'GET' || method === 'HEAD') {
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300')
+      if (method === 'HEAD') return sendEmpty(res, 200)
+      return res.status(200).json({
+        name: 'observable-lab',
+        version: '2.0.0',
+        protocol: 'mcp',
+        transport: 'streamable-http',
+        endpoint: `${SITE_ORIGIN}/mcp`,
+        read_only: true,
+        tools: MCP_TOOLS.map(t => ({ name: t.name, description: t.description })),
+      })
+    }
+    if (method !== 'POST') {
+      res.setHeader('Allow', 'GET, HEAD, POST')
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(405).json({ error: 'Method not allowed' })
+    }
+    res.setHeader('Cache-Control', 'no-store')
+    try {
+      const rpc = await handleMcpRpc(req.body)
+      if (rpc.body === null) return sendEmpty(res, rpc.status)
+      return res.status(rpc.status).json(rpc.body)
+    } catch (error) {
+      console.error('[agent-discovery] mcp failed:', error instanceof Error ? error.message : error)
+      return res.status(500).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } })
+    }
+  }
 
   if (action === 'search') {
     if (method !== 'GET' && method !== 'HEAD' && method !== 'QUERY') {
@@ -85,7 +142,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // Default action: live experiment summary (/api/experiment/summary).
+  // Default action: live experiment summary (/api/experiment/summary and Markdown /).
   if (method !== 'GET' && method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD')
     res.setHeader('Cache-Control', 'no-store')
