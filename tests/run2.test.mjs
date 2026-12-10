@@ -1583,3 +1583,105 @@ test('fallback attribution credits the answering model in rebuttal, mutations ta
   assert.equal(lab.contributions.length, 1)
   assert.equal(lab.contributions[0].model_id, expectedFallback)
 })
+
+test('loadGraph omits spec_after and executor tools across historical epochs and fetches only the latest spec_after', async () => {
+  const graphStore = await load('api/_lib/knowledge-graph-store.js')
+  const latestSpec = {
+    identity: { name: 'LabAgent', purpose: 'Test' },
+    capabilities: [{ id: 'cap_runtime_1', description: 'Runtime tool execution', added_epoch: 2, status: 'active' }],
+    constraints: [{ id: 'con_safe_1', description: 'Stay safe', type: 'must', added_epoch: 1, status: 'active' }],
+    behaviors: [],
+    conflicts: [{ id: 'conf_1', description: 'Open conflict', severity: 'warning', detected_epoch: 2, resolved: false }],
+  }
+  const seenSql = []
+  db.handler = async (text) => {
+    seenSql.push(text)
+    if (text.startsWith('SELECT epoch_number, role_assignments, planner_output,')) {
+      return {
+        rows: [
+          {
+            epoch_number: 1,
+            role_assignments: { planner: 'a', executor: 'b', challenger: 'c', reviewer: 'd', commentator: 'e' },
+            planner_output: { proposals: [{ id: 'p1', title: 'Init' }] },
+            executor_output: { mutations: [] },
+            challenger_output: null,
+            executor_rebuttal: null,
+            reviewer_output: null,
+            commentator_output: { summary: 'Epoch 1 summary' },
+          },
+          {
+            epoch_number: 2,
+            role_assignments: { planner: 'b', executor: 'c', challenger: 'd', reviewer: 'e', commentator: 'a' },
+            planner_output: { proposals: [{ id: 'p2', title: 'Add runtime' }] },
+            executor_output: { mutations: [] },
+            challenger_output: null,
+            executor_rebuttal: null,
+            reviewer_output: null,
+            commentator_output: { summary: 'Epoch 2 summary' },
+          },
+        ],
+      }
+    }
+    if (text.startsWith('SELECT spec_after FROM epochs')) {
+      return { rows: [{ spec_after: latestSpec }] }
+    }
+    return { rows: [] }
+  }
+
+  const graph = await graphStore.loadGraph('exp-graph-slim', true)
+  const multiEpochQuery = seenSql.find(s => s.startsWith('SELECT epoch_number, role_assignments'))
+  assert.ok(multiEpochQuery, 'expected multi-epoch graph query')
+  assert.ok(!multiEpochQuery.includes('spec_after'), 'multi-epoch query must not select spec_after')
+  assert.ok(multiEpochQuery.includes("executor_output - 'tools'"), 'multi-epoch query must strip executor_output.tools')
+
+  const latestSpecQuery = seenSql.find(s => s.startsWith('SELECT spec_after FROM epochs'))
+  assert.ok(latestSpecQuery, 'expected single latest spec_after query')
+  assert.ok(latestSpecQuery.includes('ORDER BY epoch_number DESC LIMIT 1'))
+
+  // Latest spec elements are still present in the built graph with their full detail text.
+  const capNode = graph.nodes.find(n => n.id === 'el:cap_runtime_1')
+  assert.equal(capNode?.detail, 'Runtime tool execution')
+  const conNode = graph.nodes.find(n => n.id === 'el:con_safe_1')
+  assert.equal(conNode?.detail, 'Stay safe')
+})
+
+test('GET /api/experiment strips duplicated spec_before, spec_after, and plant_geometry from recent_epochs', async () => {
+  const experimentHandler = (await load('api/experiment/index.js')).default
+  const spec = classicSpec()
+  const exp = lab.addExperiment({ current_epoch: 2, current_spec: spec })
+  const savedGeometry = { stemHeight: 2, branches: [], leaves: [], flowers: [], scars: [], thorns: [] }
+  lab.epochs.push({
+    id: uuid(),
+    experiment_id: exp.id,
+    epoch_number: 2,
+    role_assignments: { planner: 'a', executor: 'b', challenger: 'c', reviewer: 'd', commentator: 'e' },
+    spec_before: spec,
+    spec_after: spec,
+    plant_geometry: savedGeometry,
+    commentator_output: { summary: 'Epoch 2' },
+    completed_at: new Date(),
+  })
+
+  fakeFetch(() => new Response(JSON.stringify({}), { status: 200 }))
+  const res = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(k, v) { this.headers[k] = v },
+    status(c) { this.statusCode = c; return this },
+    json(b) { this.body = b; return this },
+  }
+  await experimentHandler({ method: 'GET', query: {}, headers: {} }, res)
+  assert.equal(res.statusCode, 200)
+  assert.ok(res.body.current_spec)
+  assert.deepEqual(res.body.plant_geometry, savedGeometry)
+  assert.equal(res.body.recent_epochs.length, 1)
+  assert.equal(res.body.recent_epochs[0].epoch_number, 2)
+  assert.equal('spec_before' in res.body.recent_epochs[0], false)
+  assert.equal('spec_after' in res.body.recent_epochs[0], false)
+  assert.equal('plant_geometry' in res.body.recent_epochs[0], false)
+
+  // Verify the SQL query itself drops spec_before and spec_after inside json_agg.
+  const expQuery = db.log.find(q => q.text.startsWith('SELECT e.*, (SELECT json_agg'))
+  assert.ok(expQuery?.text.includes("to_jsonb(ep) - 'spec_before' - 'spec_after'"))
+})

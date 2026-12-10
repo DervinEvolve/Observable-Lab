@@ -19,12 +19,24 @@ async function rowsOrEmpty(query: Promise<{ rows: Record<string, any>[] }>): Pro
 
 export async function loadGraph(experimentId: string, fresh = false): Promise<KnowledgeGraph> {
   if (!fresh && cache && cache.experimentId === experimentId && Date.now() - cache.at < CACHE_MS) return cache.graph
+  // Omit spec_after and executor_output.tools across historical epochs: buildGraph only reads
+  // spec_after from the single latest epoch, and pulling 100+ full spec copies blows past
+  // Vercel Postgres / Neon response limits.
   const epochs = (await sql`
-    SELECT epoch_number, role_assignments, planner_output, executor_output, challenger_output,
-      executor_rebuttal, reviewer_output, commentator_output, spec_after
+    SELECT epoch_number, role_assignments, planner_output,
+      CASE WHEN executor_output IS NOT NULL THEN executor_output - 'tools' ELSE NULL END AS executor_output,
+      challenger_output, executor_rebuttal, reviewer_output, commentator_output
     FROM epochs WHERE experiment_id = ${experimentId} AND epoch_number > 0 AND completed_at IS NOT NULL
     ORDER BY epoch_number ASC LIMIT ${MAX_EPOCHS}
   `).rows as unknown as EpochRowLike[]
+  if (epochs.length > 0) {
+    const latestSpec = (await rowsOrEmpty(sql`
+      SELECT spec_after FROM epochs
+      WHERE experiment_id = ${experimentId} AND epoch_number > 0 AND completed_at IS NOT NULL AND spec_after IS NOT NULL
+      ORDER BY epoch_number DESC LIMIT 1
+    `))[0]?.spec_after
+    if (latestSpec) epochs[epochs.length - 1] = { ...epochs[epochs.length - 1], spec_after: latestSpec }
+  }
   // The error column arrived later (code-contributions-store.ts adds it); read without it on an older table.
   let contributions = await rowsOrEmpty(sql`
     SELECT epoch_number, model_id, author_name, branch, pr_url, merged, ci_passed, error

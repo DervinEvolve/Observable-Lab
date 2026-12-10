@@ -119,12 +119,23 @@ async function handleDebug(res: VercelResponse) {
   }
 }
 
+// Strip duplicated full specs and per-epoch geometry from recent_epochs:
+// current_spec and plant_geometry are already returned at top level, and
+// 10 copies of the growing spec bloat /api/experiment responses.
+function stripRecentEpochBloat(epochs: unknown): Epoch[] {
+  if (!Array.isArray(epochs)) return []
+  return epochs.map((ep: Record<string, unknown>) => {
+    const { spec_before: _sb, spec_after: _sa, plant_geometry: _pg, ...rest } = ep
+    return rest
+  }) as unknown as Epoch[]
+}
+
 // GET /api/experiment - Returns current state for frontend polling
 async function handleGet(_req: VercelRequest, res: VercelResponse) {
   try {
     const experimentResult = await sql`
       SELECT e.*,
-        (SELECT json_agg(ep.* ORDER BY ep.epoch_number DESC)
+        (SELECT json_agg((to_jsonb(ep) - 'spec_before' - 'spec_after') ORDER BY ep.epoch_number DESC)
          FROM (SELECT * FROM epochs WHERE experiment_id = e.id ORDER BY epoch_number DESC LIMIT 5) ep
         ) as recent_epochs
       FROM experiments e
@@ -174,6 +185,8 @@ async function handleGet(_req: VercelRequest, res: VercelResponse) {
     // What each step of the growth really was (docs/GROWTH.md), from stored records.
     const growthEvents = await growthEventsFor({ id: exp.id as string, current_spec: currentSpec })
 
+    const recentEpochs = stripRecentEpochBloat(exp.recent_epochs)
+
     const response: ExperimentState = {
       id: exp.id,
       status: exp.status,
@@ -182,7 +195,7 @@ async function handleGet(_req: VercelRequest, res: VercelResponse) {
       epoch_progress: epochProgress,
       current_spec: currentSpec,
       plant_geometry: plantGeometry,
-      recent_epochs: exp.recent_epochs || [],
+      recent_epochs: recentEpochs,
       role_assignments: getRoleAssignments(exp.current_epoch + 1),
       glass_shattered: exp.glass_shattered || false,
       ...(repoCommitCount !== null ? { repo_commit_count: repoCommitCount } : {}),
@@ -235,7 +248,7 @@ async function handleGetResearch(res: VercelResponse) {
   try {
     const experimentResult = await sql`
       SELECT e.*,
-        (SELECT json_agg(ep.* ORDER BY ep.epoch_number DESC)
+        (SELECT json_agg((to_jsonb(ep) - 'spec_before' - 'spec_after') ORDER BY ep.epoch_number DESC)
          FROM (SELECT * FROM epochs WHERE experiment_id = e.id ORDER BY epoch_number DESC LIMIT 5) ep
         ) as recent_epochs
       FROM experiments e
@@ -266,7 +279,7 @@ async function handleGetResearch(res: VercelResponse) {
       epoch_progress: epochProgress,
       current_spec: currentSpec,
       plant_geometry: plantGeometry,
-      recent_epochs: recent,
+      recent_epochs: stripRecentEpochBloat(recent),
       role_assignments: getRoleAssignments(exp.current_epoch + 1),
       ...runState,
       repos: repoLinks(),
