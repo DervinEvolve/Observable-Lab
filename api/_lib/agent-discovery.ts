@@ -117,7 +117,7 @@ export const SITE_PASSAGES: readonly SitePassage[] = [
     url: `${SITE_ORIGIN}/api/experiment/trained-chat`,
     keywords: ['tinker', 'lora', 'qwen', 'inkling', 'fine-tune', 'rl', 'reinforcement learning', 'rubric', 'trained chat', 'visitor offers', 'evidence sentry'],
     content: [
-      'Models can request LoRA fine-tuning (tinker_train) or rubric-scored reinforcement learning (tinker_rl) on Qwen/Qwen3.5-4B or thinkingmachines/inkling-2-mini through Tinker.',
+      'Models can request LoRA fine-tuning (tinker_train) or rubric-scored reinforcement learning (tinker_rl) on Qwen/Qwen3.5-4B, thinkingmachines/Inkling-2-Mini, or thinkingmachines/Inkling-2-Mini-Base through Tinker.',
       'Every trained model carries a data origin label (written by the models, public dataset, or written by visitors) and appears in the visitor chat panel with side-by-side comparison against its untrained base model.',
       'In Epoch 68, GPT-6 Astra trained Qwen/Qwen3.5-4B ("Evidence Sentry", lab/e68-ae61c0dc) on 24 examples (3 held out), reducing lab-measured held-out loss from 0.1709 to 0.0724.',
     ].join(' '),

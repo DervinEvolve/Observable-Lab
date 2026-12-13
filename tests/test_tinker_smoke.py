@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 MINI = "thinkingmachines/Inkling-2-Mini"
+MINI_BASE = "thinkingmachines/Inkling-2-Mini-Base"
 
 
 class FakeFunction:
@@ -71,6 +72,7 @@ class ModelChoice(Setup):
         with patch.dict("os.environ", {"TINKER_SMOKE_MODEL": MINI}):
             self.assertEqual(S.choose_model(["keep"]), (MINI, ["keep"]))
             self.assertEqual(S.choose_model(["--model", "Qwen/Qwen3.5-9B", "rl"]), ("Qwen/Qwen3.5-9B", ["rl"]))
+            self.assertEqual(S.choose_model(["--model", MINI_BASE, "render"]), (MINI_BASE, ["render"]))
 
     def test_an_unknown_model_or_a_missing_value_stops_before_anything_is_called(self):
         for args in (["--model", MINI + ":peft:262144"], ["--model", "Qwen/Qwen3.6-27B"], ["--model"]):

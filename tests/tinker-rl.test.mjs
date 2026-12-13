@@ -1189,8 +1189,10 @@ test('the raw probe in the runner and tinker-chat.ts build the same request for 
   const chat = await load('api/_lib/tinker-chat.js')
   const shared = JSON.parse(readFileSync(join(root, 'tests', 'fixtures', 'chat-probe-request.json'), 'utf8'))
   assert.equal(chat.TINKER_CHAT_URL, shared.url)
+  assert.equal(chat.TINKER_COMPLETIONS_URL, shared.completions_url)
   assert.deepEqual([...new Set(shared.cases.map(c => c.base_model))].sort(), Object.keys(tinker.TINKER_PRICES).sort(), 'every base model the lab prices is in the shared cases')
   for (const c of shared.cases) {
+    assert.equal(chat.tinkerEndpointUrl(c.base_model), c.url ?? shared.url, `${c.base_model} endpoint`)
     const body = chat.tinkerChatBody({ baseModel: c.base_model, messages: [{ role: 'user', content: shared.prompt }], maxTokens: c.max_tokens, temperature: shared.temperature, timeoutMs: 1 })
     assert.deepEqual(body, c.body, `${c.base_model} at ${c.max_tokens}`)
     assert.deepEqual(Object.keys(body), Object.keys(c.body), 'the same fields in the same order')
@@ -1199,6 +1201,8 @@ test('the raw probe in the runner and tinker-chat.ts build the same request for 
   }
   assert.equal(shared.cases.find(c => c.base_model === MINI).body.reasoning_effort, 'none')
   assert.equal(shared.cases.find(c => c.base_model === 'Qwen/Qwen3.5-4B').body.reasoning_effort, false)
+  assert.equal(shared.cases.find(c => c.base_model === tinker.INKLING_2_MINI_BASE).body.reasoning_effort, undefined)
+  assert.deepEqual(shared.cases.find(c => c.base_model === tinker.INKLING_2_MINI_BASE).body.stop, ['\n\nUser:'])
   // what really leaves this server for such a call is that body, to that address, with the key in the header only
   process.env.TINKER_API_KEY = 'tml-test-only-not-a-real-tinker-key-0000'
   const sent = []
@@ -1216,6 +1220,7 @@ test('the raw probe in the runner and tinker-chat.ts build the same request for 
   // the runner's side of the same file: its address, its two limits, its prompt and its rule are the ones in the shared cases
   const runner = readFileSync(join(root, 'modal', 'tinker_jobs.py'), 'utf8')
   assert.ok(runner.includes(`TINKER_CHAT_URL = "${shared.url}"`))
+  assert.ok(runner.includes(`TINKER_COMPLETIONS_URL = "${shared.completions_url}"`))
   assert.ok(runner.includes(`RAW_PROBE_PROMPT = "${shared.prompt}"`))
   assert.ok(runner.includes(`RAW_PROBE_CAPS = (${shared.caps.join(', ')})`))
   assert.ok(runner.includes(`RAW_PROBE_TEMPERATURE = ${shared.temperature.toFixed(1)}`))

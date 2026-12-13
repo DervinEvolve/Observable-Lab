@@ -93,16 +93,17 @@ import urllib.request
 import modal
 
 DEFAULT_MODEL = "Qwen/Qwen3.5-4B"
-# US dollars per million tokens, as published on 2026-11-25 (api/_lib/tinker.ts, TINKER_PRICES). The cost lines
+# US dollars per million tokens, as published on 2026-12-13 (api/_lib/tinker.ts, TINKER_PRICES). The cost lines
 # below and the budget check of the runner use the prices of the model being tried.
 PRICES = {
     "Qwen/Qwen3.5-4B": {"train": 0.737, "sample": 1.005, "prefill": 0.33},
     "Qwen/Qwen3.5-9B": {"train": 1.463, "sample": 0.807, "prefill": 0.30},
     "Qwen/Qwen3.6-35B-A3B": {"train": 1.177, "sample": 1.335, "prefill": 0.45},
     "thinkingmachines/Inkling-2-Mini": {"train": 0.75, "sample": 0.50, "prefill": 0.15},
+    "thinkingmachines/Inkling-2-Mini-Base": {"train": 0.75, "sample": 0.50, "prefill": 0.15},
 }
-# Renderers that take a thinking effort have a format worth checking by itself (render_check in tinker_jobs.py).
-EFFORT_MODELS = ("thinkingmachines/Inkling-2-Mini",)
+# Models whose prompt format is worth checking by itself before a paid run (render_check in tinker_jobs.py).
+EFFORT_MODELS = ("thinkingmachines/Inkling-2-Mini", "thinkingmachines/Inkling-2-Mini-Base")
 
 COLOURS = ["red", "orange", "yellow", "green", "blue", "indigo", "violet", "brown", "grey", "white",
            "black", "pink", "teal", "gold", "silver", "cyan", "lime", "navy", "plum", "tan"]
@@ -382,8 +383,11 @@ def chat_lines(chat) -> list:
     if not isinstance(chat, dict):
         return ["chat endpoint: this runner did not try it (deploy modal/tinker_jobs.py again to get this part)"]
     request = chat.get("request") or {}
-    lines = ["=== the chat endpoint, as the lab server calls it for the visitor chat, Compare With Untrained and the lesson's student",
-             "POST %s with reasoning_effort %s, temperature %s" % (request.get("url"), json.dumps(request.get("reasoning_effort")), request.get("temperature"))]
+    if request.get("stop") is not None:
+        header = "POST %s with stop %s, temperature %s" % (request.get("url"), json.dumps(request.get("stop")), request.get("temperature"))
+    else:
+        header = "POST %s with reasoning_effort %s, temperature %s" % (request.get("url"), json.dumps(request.get("reasoning_effort")), request.get("temperature"))
+    lines = ["=== the chat endpoint, as the lab server calls it for the visitor chat, Compare With Untrained and the lesson's student", header]
     if chat.get("status") != "ok" and chat.get("reason"):
         lines.append("chat endpoint: FAILED %s" % chat["reason"])
     for call in chat.get("calls") or []:

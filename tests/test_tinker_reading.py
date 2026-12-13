@@ -661,21 +661,46 @@ def answer(content="apple", finish="stop", **message):
 class ChatProbe(unittest.TestCase):
     def test_the_request_is_the_one_the_lab_server_builds(self):
         self.assertEqual(M.TINKER_CHAT_URL, CHAT["url"])
+        self.assertEqual(M.TINKER_COMPLETIONS_URL, CHAT["completions_url"])
         self.assertEqual((M.RAW_PROBE_PROMPT, M.RAW_PROBE_TEMPERATURE, list(M.RAW_PROBE_CAPS)), (CHAT["prompt"], CHAT["temperature"], CHAT["caps"]))
         self.assertEqual(sorted(set(c["base_model"] for c in CHAT["cases"])), sorted(M.RENDERERS), "every base model the runner trains is in the shared cases")
         for case in CHAT["cases"]:
+            self.assertEqual(M.chat_probe_url(case["base_model"]), case.get("url", CHAT["url"]))
             body = M.chat_probe_body(case["base_model"], CHAT["prompt"], case["max_tokens"], CHAT["temperature"])
             self.assertEqual(body, case["body"])
             self.assertEqual(list(body), list(case["body"]), "the same fields in the same order")
         self.assertEqual(M.chat_reasoning_effort(MINI), "none")
+        self.assertIsNone(M.chat_reasoning_effort("thinkingmachines/Inkling-2-Mini-Base"))
         self.assertIs(M.chat_reasoning_effort(QWEN), False)
         self.assertIs(M.chat_reasoning_effort("thinkingmachines/Not-Priced"), False, "a model the lab does not price gets the Qwen form, as in tinker-chat.ts")
         self.assertIs(M.chat_reasoning_effort(None), False)
         self.assertNotIn("temperature", M.chat_probe_body(QWEN, "p", 40))
-        # the lab server's own file names the same address and the same rule
+        self.assertNotIn("temperature", M.chat_probe_body("thinkingmachines/Inkling-2-Mini-Base", "p", 40))
+        # the lab server's own file names the same addresses and the same rule
         server = (ROOT / "api" / "_lib" / "tinker-chat.ts").read_text(encoding="utf-8")
         self.assertIn("'%s'" % CHAT["url"], server)
+        self.assertIn("'%s'" % CHAT["completions_url"], server)
         self.assertIn("baseModel.startsWith('thinkingmachines/') ? 'none' : false", server)
+
+    def test_base_completion_model_probe_uses_completions_endpoint_and_reports_text(self):
+        base = "thinkingmachines/Inkling-2-Mini-Base"
+        comp_answer = {
+            "id": "cmpl-1", "object": "text_completion", "model": base,
+            "choices": [{"index": 0, "text": " apple", "finish_reason": "stop", "logprobs": None}],
+            "usage": {"prompt_tokens": 18, "completion_tokens": 2, "total_tokens": 20},
+        }
+        http = Http([Response(200, comp_answer), Response(200, comp_answer)])
+        out = M.chat_probe(base, KEY, http)
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["request"], {"url": CHAT["completions_url"], "reasoning_effort": None, "temperature": 1.0, "stop": ["\n\nUser:"]})
+        self.assertEqual(len(http.requests), 2)
+        for (request, _), case in zip(http.requests, [c for c in CHAT["cases"] if c["base_model"] == base]):
+            self.assertEqual(request.full_url, CHAT["completions_url"])
+            self.assertEqual(json.loads(request.data.decode("utf-8")), case["body"])
+        self.assertEqual(out["calls"][0]["content"], " apple")
+        self.assertEqual(out["calls"][0]["finish_reason"], "stop")
+        self.assertEqual(out["calls"][0]["usage"], {"completion_tokens": 2, "prompt_tokens": 18, "total_tokens": 20})
+        self.assertNotIn(KEY, json.dumps(out))
 
     def test_one_call_is_sent_at_each_limit_with_the_key_in_the_header_only(self):
         http = Http([Response(200, answer()), Response(200, answer(finish="length"))])

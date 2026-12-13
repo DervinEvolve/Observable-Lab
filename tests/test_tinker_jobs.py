@@ -256,7 +256,10 @@ class CheckJobTests(unittest.TestCase):
         self.assertEqual((M.MAX_EXAMPLES, M.MAX_STEPS, M.HARD_RUN_USD), (2000, 600, 5.0))
         self.assertEqual((M.TRAIN_WALL_S, M.RUN_TIMEOUT_S), (1800, 2700))
         self.assertLess(M.TRAIN_WALL_S, M.RUN_TIMEOUT_S)
-        self.assertEqual(sorted(M.RENDERERS), ["Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-9B", "Qwen/Qwen3.6-35B-A3B", "thinkingmachines/Inkling-2-Mini"])
+        self.assertEqual(sorted(M.RENDERERS), [
+            "Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-9B", "Qwen/Qwen3.6-35B-A3B",
+            "thinkingmachines/Inkling-2-Mini", "thinkingmachines/Inkling-2-Mini-Base",
+        ])
 
     def test_inkling_2_mini_is_accepted_with_the_one_renderer_tinker_documents_and_nothing_near_it_is(self):
         mini = "thinkingmachines/Inkling-2-Mini"
@@ -267,11 +270,19 @@ class CheckJobTests(unittest.TestCase):
                       "thinkingmachines/Inkling-Small", "thinkingmachines/inkling-2-mini", mini + " ", "Qwen/Qwen3.6-27B"):
             self.assertIn("base_model", M.check_job(job(base_model=other)) or "", other)
 
+    def test_inkling_2_mini_base_uses_role_colon_and_refuses_variants(self):
+        base = "thinkingmachines/Inkling-2-Mini-Base"
+        self.assertEqual(M.RENDERERS[base], "role_colon")
+        self.assertIn(base, M.BASE_COMPLETION_MODELS)
+        self.assertIsNone(M.check_job(job(base_model=base, prices={"train": 0.75, "sample": 0.50, "prefill": 0.15})))
+        for other in (base + ":peft:262144", base + ":peft:65536:free", "thinkingmachines/inkling-2-mini-base", base + " "):
+            self.assertIn("base_model", M.check_job(job(base_model=other)) or "", other)
+
     def test_a_renderer_that_takes_a_thinking_effort_is_trained_and_sampled_at_none(self):
         self.assertEqual(M.RENDER_EFFORT, {"tml_v0": 0.0})
-        # Every renderer is either one without a thinking block (Qwen) or has an effort, so none is left on a default of high.
+        # Every renderer is either one without a thinking block (Qwen), has an explicit effort (Inkling 2 Mini), or is plain role_colon (base model).
         for model, name in M.RENDERERS.items():
-            self.assertTrue(name in M.RENDER_EFFORT or name.endswith("_disable_thinking"), model)
+            self.assertTrue(name in M.RENDER_EFFORT or name.endswith("_disable_thinking") or name == "role_colon", model)
 
     def test_a_run_on_inkling_2_mini_is_costed_at_its_own_prices(self):
         prices = {"train": 0.75, "sample": 0.50, "prefill": 0.15}
@@ -375,6 +386,12 @@ class RenderCheckTests(unittest.TestCase):
     def test_an_example_with_no_weight_at_all_fails(self):
         prompt, other, example, weights = self.good()
         self.assertTrue(self.failed(prompt, other, example, [0.0] * len(example)))
+
+    def test_judge_render_without_effort_for_role_colon_base_model(self):
+        prompt, _, example, weights = self.good()
+        checks = M.judge_render(prompt, list(prompt), example, weights, self.decode, check_effort=False)
+        self.assertEqual(len(checks), 5)
+        self.assertEqual([c["what"] for c in checks if not c["ok"]], [])
 
 
 class ProbeReportTests(unittest.TestCase):

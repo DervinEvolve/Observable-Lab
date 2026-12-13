@@ -1006,7 +1006,7 @@ test('a whole lesson: the before map, the taught set and its order, every kind o
   assert.match(evidence[0].output_tail, /^COUNTED BY THE LAB, with rules a model wrote: held back answers passed: 8 of 24 before, 16 of 24 after, with 1 flag on the lesson's record; pass bands by subskill Codes 0 2 to 3, /)
   assert.ok(evidence[0].output_tail.includes('; FLAG: 1 of the teacher\'s own answers did not pass the rules; estimated Tinker cost'))
   assert.match(evidence[0].output_tail, /5 of 8 missed practice questions solved by guiding questions, 2 explained/)
-  assert.match(evidence[0].output_tail, /estimated Tinker cost \$\d\.\d{4} \(token counts at Tinker's published prices of 2026-11-25, not a billed amount\); teacher cost \$\d\.\d{4} \(OpenRouter's reported cost\)/)
+  assert.match(evidence[0].output_tail, /estimated Tinker cost \$\d\.\d{4} \(token counts at Tinker's published prices of 2026-12-13, not a billed amount\); teacher cost \$\d\.\d{4} \(OpenRouter's reported cost\)/)
   assert.ok(evidence[0].output_tail.includes(tutor.TUTOR_MEASURE_NOTE), 'the tool run line carries the note')
   assert.equal(evidence[0].detail.measured.by, 'counted by the lab, with rules a model wrote, on questions held back from teaching')
   assert.equal(evidence[0].detail.teaching.leaked, 2)
@@ -1279,6 +1279,7 @@ test('for each priced base model a retest call asks for a direct answer the way 
     const asBase = tinkerChat.tinkerChatBody({ baseModel: base, messages: msgs, maxTokens: 128, temperature: 0.3, timeoutMs: 1 })
     const asAdapter = tinkerChat.tinkerChatBody({ samplerPath: SAMPLER, adapterBase: base, messages: msgs, maxTokens: 128, temperature: 0.3, timeoutMs: 1 })
     assert.equal(asAdapter.reasoning_effort, asBase.reasoning_effort, base)
+    assert.equal(tinkerChat.tinkerEndpointUrl(base), tinker.isBaseCompletionModel(base) ? tinkerChat.TINKER_COMPLETIONS_URL : tinkerChat.TINKER_CHAT_URL, base)
   }
 })
 

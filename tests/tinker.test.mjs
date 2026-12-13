@@ -617,12 +617,14 @@ test('the estimate counts every epoch, two held-out passes over the largest exam
 // Inkling 2 Mini, a base model the owner may add to the list
 // ===========================================================================
 const MINI = 'thinkingmachines/Inkling-2-Mini'
+const MINI_BASE = 'thinkingmachines/Inkling-2-Mini-Base'
 
 test('Inkling 2 Mini is priced from Tinker\'s table, its other variants are not, and the default list is unchanged', () => {
-  // Per million tokens, from https://tinker-docs.thinkingmachines.ai/tinker/models.json on 25 November 2026: train $0.75, sample $0.50, prefill $0.15.
+  // Per million tokens, from https://tinker-docs.thinkingmachines.ai/tinker/models.json: train $0.75, sample $0.50, prefill $0.15.
   assert.deepEqual(tinker.TINKER_PRICES[MINI], { train: 0.75, sample: 0.50, prefill: 0.15 })
-  assert.equal(tinker.TINKER_PRICE_TABLE_DATE, '2026-11-25')
-  for (const other of [`${MINI}:peft:262144`, `${MINI}:peft:65536:free`, 'thinkingmachines/Inkling-2-Small', 'thinkingmachines/Inkling', 'thinkingmachines/Inkling-Small']) {
+  assert.deepEqual(tinker.TINKER_PRICES[MINI_BASE], { train: 0.75, sample: 0.50, prefill: 0.15 })
+  assert.equal(tinker.TINKER_PRICE_TABLE_DATE, '2026-12-13')
+  for (const other of [`${MINI}:peft:262144`, `${MINI}:peft:65536:free`, `${MINI_BASE}:peft:262144`, `${MINI_BASE}:peft:65536:free`, 'thinkingmachines/inkling-2-mini-base', 'thinkingmachines/Inkling-2-Small', 'thinkingmachines/Inkling', 'thinkingmachines/Inkling-Small']) {
     assert.equal(Object.hasOwn(tinker.TINKER_PRICES, other), false, other)
   }
   // Nothing changes until the owner names it: with no list set the only model is still Qwen/Qwen3.5-4B.
@@ -767,6 +769,79 @@ test('the runner on Modal is given Inkling 2 Mini\'s prices and renderer, and th
   assert.deepEqual(tinker.TINKER_PRICES[request.base_model], { train: 0.75, sample: 0.5, prefill: 0.15 })
   const smoke = readFileSync(join(root, 'modal', 'tinker_smoke.py'), 'utf8')
   assert.match(smoke, /"thinkingmachines\/Inkling-2-Mini": \{"train": 0\.75, "sample": 0\.50, "prefill": 0\.15\}/)
+  assert.match(runner, /"thinkingmachines\/Inkling-2-Mini-Base": "role_colon",/)
+  assert.match(smoke, /"thinkingmachines\/Inkling-2-Mini-Base": \{"train": 0\.75, "sample": 0\.50, "prefill": 0\.15\}/)
+})
+
+test('Inkling 2 Mini Base formats role_colon prompts, uses /v1/completions, and adds plain base-model facts only when offered', async () => {
+  try {
+    delete process.env.LAB_TINKER_BASE_MODELS
+    assert.equal(tinker.isBaseCompletionModel(MINI_BASE), true)
+    assert.equal(tinker.isBaseCompletionModel(MINI), false)
+    assert.equal(tinker.baseModelFacts('train'), '')
+    assert.equal(tinker.baseModelReviewFacts('train', MINI_BASE), '')
+
+    process.env.LAB_TINKER_BASE_MODELS = `Qwen/Qwen3.5-4B,${MINI_BASE}`
+    assert.deepEqual(tinker.tinkerBaseModels(), { models: ['Qwen/Qwen3.5-4B', MINI_BASE], dropped: 0, unusable: false })
+    const facts = tinker.baseModelFacts('train')
+    assert.ok(facts.includes(MINI_BASE) && facts.includes('role_colon') && facts.includes('pretrained base model'))
+    for (const steer of [/\bprefer\b/i, /\bavoid\b/i, /\bshould\b/i, /\brecommend/i, /\bbetter\b/i, /\bworse\b/i, /\bchoose\b/i, /[—–]/]) {
+      assert.ok(!steer.test(facts), String(steer))
+    }
+    const note = tinker.tinkerNote({ perDay: 2, liveTrained: false })
+    assert.ok(note.includes(MINI_BASE) && note.includes(facts))
+    assert.ok(!/26 November/.test(note), 'Inkling 2 Mini thinking measurement is not shown when only Inkling 2 Mini Base is offered')
+    const revLine = prompts.tinkerReviewFacts(tinker.normalizeTinkerRequest(ask({ base_model: MINI_BASE }), ['Qwen/Qwen3.5-4B', MINI_BASE]).request).line
+    assert.ok(revLine.endsWith(`. ${facts.replace(/\.$/, '')}`))
+    assert.equal(tinker.baseModelReviewFacts('train', 'Qwen/Qwen3.5-4B'), '')
+
+    // Request building & endpoint selection for base model and adapters trained on it.
+    const msgs = [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }]
+    assert.equal(tinkerChat.tinkerEndpointUrl(MINI_BASE), tinkerChat.TINKER_COMPLETIONS_URL)
+    assert.equal(tinkerChat.tinkerEndpointUrl(MINI), tinkerChat.TINKER_CHAT_URL)
+    assert.equal(tinkerChat.tinkerReasoningEffort(MINI_BASE), undefined)
+    const baseBody = tinkerChat.tinkerChatBody({ baseModel: MINI_BASE, messages: msgs, maxTokens: 50, temperature: 0.7, timeoutMs: 1000 })
+    assert.deepEqual(baseBody, {
+      model: MINI_BASE,
+      prompt: 'System: Be brief.\n\nUser: Hi\n\nAssistant:',
+      max_tokens: 50,
+      temperature: 0.7,
+      stop: ['\n\nUser:'],
+    })
+    assert.equal('reasoning_effort' in baseBody, false)
+    const adapterBody = tinkerChat.tinkerChatBody({ samplerPath: SAMPLER, adapterBase: MINI_BASE, messages: msgs, maxTokens: 50, timeoutMs: 1000 })
+    assert.equal(adapterBody.model, SAMPLER)
+    assert.equal(adapterBody.prompt, 'System: Be brief.\n\nUser: Hi\n\nAssistant:')
+    assert.deepEqual(adapterBody.stop, ['\n\nUser:'])
+
+    // End-to-end callTinkerChat against /v1/completions trims leading space and normalizes data.choices[0].message for live-trained.
+    const saved = { fetch: globalThis.fetch, key: process.env.TINKER_API_KEY }
+    process.env.TINKER_API_KEY = 'tml-test-only'
+    const calls = []
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), body: JSON.parse(opts.body) })
+      return new Response(JSON.stringify({
+        id: 'cmpl-test',
+        choices: [{ text: ' Hello there!', finish_reason: 'stop' }],
+        usage: { prompt_tokens: 14, completion_tokens: 4 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    try {
+      const res = await tinkerChat.callTinkerChat({ samplerPath: SAMPLER, adapterBase: MINI_BASE, messages: msgs, maxTokens: 50, timeoutMs: 1000 })
+      assert.equal(res.ok, true)
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0].url, tinkerChat.TINKER_COMPLETIONS_URL)
+      assert.equal(res.content, 'Hello there!')
+      assert.equal(res.promptTokens, 14)
+      assert.equal(res.completionTokens, 4)
+      assert.equal(res.usageKnown, true)
+      assert.equal(res.data.choices[0].message.role, 'assistant')
+      assert.equal(res.data.choices[0].message.content, 'Hello there!')
+    } finally {
+      globalThis.fetch = saved.fetch
+      if (saved.key === undefined) delete process.env.TINKER_API_KEY; else process.env.TINKER_API_KEY = saved.key
+    }
+  } finally { delete process.env.LAB_TINKER_BASE_MODELS }
 })
 
 test('the price table and the limits are the same on the lab server and in the runner on Modal', () => {
@@ -900,7 +975,7 @@ test('an approved run: the estimate is set aside, the runner is sent data and li
   assert.deepEqual([record.tool, record.status, record.model, record.epoch], ['tinker_train', 'ok', 'anthropic/claude-fable-5.2', 41])
   assert.equal(record.request_summary, `LoRA fine-tune of ${BASE} on 20 examples: a tiny test run`)
   assert.match(record.output_tail, /LAB-MEASURED held-out loss 2\.9531 before training, 1\.1042 after, on 2 examples the lab held out/)
-  assert.match(record.output_tail, /estimated cost \$0\.\d{4} \(token counts at Tinker's published prices of 2026-11-25, not a billed amount\)/)
+  assert.match(record.output_tail, /estimated cost \$0\.\d{4} \(token counts at Tinker's published prices of 2026-12-13, not a billed amount\)/)
   assert.equal(record.detail.adapter, `lab/${run.slug}`)
   assert.equal(record.detail.sampler_path, SAMPLER)
   assert.deepEqual(record.detail.dataset, { sha256: plan.tinker_train.dataset_sha256, examples: 20, bytes: plan.tinker_train.dataset_bytes })

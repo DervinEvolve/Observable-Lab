@@ -1,6 +1,7 @@
 {
   "about": "The request the owner's raw probe (modal/tinker_jobs.py, chat_probe_body) and the lab server (api/_lib/tinker-chat.ts, tinkerChatBody) must both build for an untrained base model: the same address, the same fields in the same order, the same reasoning_effort rule. tests/test_tinker_reading.py checks the runner against this file and tests/tinker-rl.test.mjs checks the lab server against it, so either one drifting fails a test.",
   "url": "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions",
+  "completions_url": "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions",
   "prompt": "Name one fruit other than a fig. Answer with the name only.",
   "temperature": 1.0,
   "caps": [
@@ -134,6 +135,34 @@
         "max_completion_tokens": 400,
         "temperature": 1.0,
         "reasoning_effort": false
+      }
+    },
+    {
+      "base_model": "thinkingmachines/Inkling-2-Mini-Base",
+      "url": "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions",
+      "max_tokens": 40,
+      "body": {
+        "model": "thinkingmachines/Inkling-2-Mini-Base",
+        "prompt": "User: Name one fruit other than a fig. Answer with the name only.\n\nAssistant:",
+        "max_tokens": 40,
+        "temperature": 1.0,
+        "stop": [
+          "\n\nUser:"
+        ]
+      }
+    },
+    {
+      "base_model": "thinkingmachines/Inkling-2-Mini-Base",
+      "url": "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions",
+      "max_tokens": 400,
+      "body": {
+        "model": "thinkingmachines/Inkling-2-Mini-Base",
+        "prompt": "User: Name one fruit other than a fig. Answer with the name only.\n\nAssistant:",
+        "max_tokens": 400,
+        "temperature": 1.0,
+        "stop": [
+          "\n\nUser:"
+        ]
       }
     }
   ]

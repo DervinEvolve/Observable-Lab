@@ -493,7 +493,7 @@ It starts a run under a made-up name, sends the same start a second time, asks f
 | `LAB_ENABLE_TINKER` | false | The training tool. Only the exact value `true` turns it on, and only with the three settings below. |
 | `TINKER_JOBS_START_URL`, `TINKER_JOBS_STATUS_URL` | none | The two URLs Modal printed in step 3. https only. |
 | `TINKER_JOBS_TOKEN` | none | The `JOBS_TOKEN` from step 2. Sensitive. |
-| `LAB_TINKER_BASE_MODELS` | `Qwen/Qwen3.5-4B` | Comma separated, from `Qwen/Qwen3.5-4B`, `Qwen/Qwen3.5-9B`, `Qwen/Qwen3.6-35B-A3B`, `thinkingmachines/Inkling-2-Mini`. Anything else is left out; a list with nothing usable turns the tool off. The last one needs its own steps first: [Adding Inkling 2 Mini](#adding-inkling-2-mini-as-a-base-model). |
+| `LAB_TINKER_BASE_MODELS` | `Qwen/Qwen3.5-4B` | Comma separated, from `Qwen/Qwen3.5-4B`, `Qwen/Qwen3.5-9B`, `Qwen/Qwen3.6-35B-A3B`, `thinkingmachines/Inkling-2-Mini`, `thinkingmachines/Inkling-2-Mini-Base`. Anything else is left out; a list with nothing usable turns the tool off. The two Inkling entries need their own steps first: [Adding Inkling 2 Mini](#adding-inkling-2-mini-as-a-base-model) and [Adding Inkling 2 Mini Base](#adding-inkling-2-mini-base-as-a-base-model). |
 | `LAB_TINKER_RUN_USD` | 2 | The most one run may cost, by the estimate. Never more than 5. |
 | `LAB_TINKER_DAILY_USD` | 10 | The most all Tinker use may cost per UTC day, by the estimate: runs, adapter calls through the lab model endpoint, and visitor chat. Never more than 50. |
 | `LAB_TINKER_PER_DAY` | 2 | Runs per UTC day, 0 to 10. |
@@ -536,6 +536,7 @@ Inkling 2 Mini (`thinkingmachines/Inkling-2-Mini`, Thinking Machines, released 2
 | `Qwen/Qwen3.5-9B` | $1.463 | $0.807 | $0.30 | `qwen3_5_disable_thinking` | Hybrid + Vision, dense |
 | `Qwen/Qwen3.6-35B-A3B` | $1.177 | $1.335 | $0.45 | `qwen3_5_disable_thinking` | Hybrid + Vision, MoE |
 | `thinkingmachines/Inkling-2-Mini` | $0.75 | $0.50 | $0.15 | `tml_v0` at thinking effort 0.0 | Hybrid + Vision, MoE |
+| `thinkingmachines/Inkling-2-Mini-Base` | $0.75 | $0.50 | $0.15 | `role_colon` (plain text, stop `\n\nUser:`) | Base + Vision, MoE |
 
 Dollars per million tokens, read from `https://tinker-docs.thinkingmachines.ai/tinker/models.json` on 25 November 2026. I re-read all four rows that day and the three Qwen rows still matched, so the table date in `api/_lib/tinker.ts` is now 25 November. Two other Inkling 2 Mini entries are in Tinker's table and are deliberately not in the lab's: the 256K-context one (`...:peft:262144`, train $1.50) and a free-tier one (`...:peft:65536:free`). An id that is not exactly `thinkingmachines/Inkling-2-Mini` is left out of the list and refused in a request. The cached prefill price ($0.015) is not used: estimates apply the full prefill price, so they err high.
 
@@ -638,6 +639,54 @@ To take it off again, set the variable back to `Qwen/Qwen3.5-4B` (or remove it) 
 **What a run on it costs.** At the same text sizes it is close to `Qwen/Qwen3.5-4B`, since training is the larger part and both are about $0.74 to $0.75 per million tokens: 200 two-line examples for 2 epochs set aside about 6 cents, a full 120000 bytes in a few hundred examples for 3 epochs about $0.39, and the most the limits allow at all, 2000 examples of 12 very short messages for 3 epochs, about $1.01, under the $2 a run may cost. Sampling and prefill are cheaper than on `Qwen/Qwen3.5-4B`, so a chat call costs less. All of these are estimates, as everywhere in Tinker.
 
 **Not checked from the development machine, and so what these steps are the first real test of.** It cannot reach Tinker or Modal. What was checked: the runner parses on Python 3.9 and its tests pass with a stand-in for Tinker; the cookbook 0.7.1 and `tml-renderers` 0.4.2 sources were read, not run; the prices, the renderer name and the effort levels are from Tinker's published table and documentation. What was not: that the image builds with `tinker-cookbook==0.7.1` beside `tinker==0.39.1` and `transformers==5.23.0`; that `render_check` passes on the real tokenizer (the eight checks test that it agrees with itself and is the right family; only step 3 tests the tokens); that the model learns the made-up codes at effort 0.0; that Tinker's endpoint takes `"reasoning_effort": "none"` for an adapter and for the base id, and what it returns for Inkling's thinking (the chat endpoint part of the raw command is the first test of both); and the save with a time to live and the sampling for this model. Since 26 November 2026 the reading of answers has been run on the real tokenizer and renderer from the development machine, on the eight real answers of the probe; the chat endpoint part has only been run against a stand-in for HTTP. Keeping an adapter as a PEFT copy (`LAB_ENABLE_TINKER_KEEP`) reads the base model's repository on Hugging Face and converts with the cookbook's own `build_lora_adapter`; whether that works for Inkling 2 Mini is not known. If it does not, the keep fails with a reason in its record and the adapter stays on Tinker until it expires. I run `python modal/tinker_smoke.py keep --model thinkingmachines/Inkling-2-Mini` (same command prefix as above) once before I rely on it.
+
+## Adding Inkling 2 Mini Base as a base model
+
+Inkling 2 Mini Base (`thinkingmachines/Inkling-2-Mini-Base`, Thinking Machines, released 11 December 2026 under Apache 2.0) is the raw pretrained checkpoint behind Inkling 2 Mini: 26.4B total parameters (looped MoE, 5.4B active per token, 64K train context / 512K sample context), with no SFT, no chat template, and no thinking phase. Its Tinker paid prices match Inkling 2 Mini ($0.75 train, $0.50 sample, $0.15 prefill per million tokens; the 256K `:peft:262144` variant at $1.50 train is excluded). Nothing changes until I add `thinkingmachines/Inkling-2-Mini-Base` to `LAB_TINKER_BASE_MODELS`.
+
+**Prompt format and completions endpoint.** Because a raw base model has no chat template and no thinking effort, the runner trains and samples it with `tinker-cookbook`'s plain `role_colon` renderer (`User: ...\n\nAssistant:`, stop sequence `\n\nUser:`), using the tokenizer from Tinker's training client. For visitor chat, Compare With Untrained, the lab model endpoint (`lab/<id>`), and Socratic lesson student calls, `api/_lib/tinker-chat.ts` formats messages with the same `role_colon` layout and sends them to Tinker's OpenAI-compatible `/v1/completions` endpoint (`max_tokens` and `stop: ["\n\nUser:"]`, with no `reasoning_effort` field). When `thinkingmachines/Inkling-2-Mini-Base` is on `LAB_TINKER_BASE_MODELS`, the tool notes and Reviewer lines state plainly that it is a pretrained base model with no chat template and no thinking phase, so before training it continues text rather than answering as a chat assistant.
+
+**Steps, in this order.**
+
+1. Redeploy the Modal runner so it carries `thinkingmachines/Inkling-2-Mini-Base` (`role_colon`) and the updated `render_check` and `raw_probe`:
+
+```
+uv run --no-project --python 3.12 --with-requirements requirements-runner.txt modal deploy modal/tinker_jobs.py
+```
+
+2. Check the `role_colon` prompt format with no Tinker call and no cost:
+
+```
+uv run --no-project --python 3.12 --with-requirements requirements-runner.txt python modal/tinker_smoke.py render --model thinkingmachines/Inkling-2-Mini-Base
+```
+
+3. Run the raw probe (tests runner sampling and Tinker's `/v1/completions` endpoint at 40 and 400 tokens, well under one cent):
+
+```
+uv run --no-project --python 3.12 --with-requirements requirements-runner.txt python modal/tinker_smoke.py raw --model thinkingmachines/Inkling-2-Mini-Base
+```
+
+4. Run the tiny training smoke (capped at 5 cents, checks that held-out loss falls and trained samples produce the `OL-` answer directly):
+
+```
+uv run --no-project --python 3.12 --with-requirements requirements-runner.txt python modal/tinker_smoke.py --model thinkingmachines/Inkling-2-Mini-Base
+```
+
+5. Optional direct completions probe against Tinker:
+
+```
+read -s TINKER_API_KEY
+curl -sS https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions \
+  -H "Authorization: Bearer $TINKER_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "thinkingmachines/Inkling-2-Mini-Base", "prompt": "User: Say hello.\n\nAssistant:", "max_tokens": 20, "stop": ["\n\nUser:"]}'
+unset TINKER_API_KEY
+```
+
+6. Add `thinkingmachines/Inkling-2-Mini-Base` to `LAB_TINKER_BASE_MODELS` in Vercel Production (keeping `Qwen/Qwen3.5-4B` first as default) and redeploy:
+
+```
+Qwen/Qwen3.5-4B,thinkingmachines/Inkling-2-Mini,thinkingmachines/Inkling-2-Mini-Base
+```
 
 ## Tinker RL
 

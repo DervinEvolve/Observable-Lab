@@ -21,9 +21,32 @@
  * boolean with HTTP 400 (tinkerReasoningEffort).
  */
 import { sanitizeOutput } from './sprites.js'
-import { isSamplerPath, TINKER_PRICES } from './tinker.js'
+import { isBaseCompletionModel, isSamplerPath, TINKER_PRICES } from './tinker.js'
 
 export const TINKER_CHAT_URL = 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions'
+export const TINKER_COMPLETIONS_URL = 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions'
+export const ROLE_COLON_STOPS = ['\n\nUser:'] as const
+
+const ROLE_COLON_LABELS: Record<TinkerChatMessage['role'], string> = {
+  system: 'System',
+  user: 'User',
+  assistant: 'Assistant',
+}
+
+/**
+ * Formats chat messages into plain role-colon text matching tinker-cookbook's
+ * RoleColonRenderer ("System: ...", "User: ...", "Assistant: ...", ending with
+ * "\n\nAssistant:") for pretrained base models that have no chat template.
+ */
+export function formatRoleColonPrompt(messages: readonly TinkerChatMessage[]): string {
+  const parts = messages.map(m => `${ROLE_COLON_LABELS[m.role]}: ${m.content}`)
+  return parts.length ? `${parts.join('\n\n')}\n\nAssistant:` : 'Assistant:'
+}
+
+/** Which Tinker OpenAI-compatible endpoint serves this base model or adapter. */
+export function tinkerEndpointUrl(baseModel: string | undefined): string {
+  return isBaseCompletionModel(baseModel) ? TINKER_COMPLETIONS_URL : TINKER_CHAT_URL
+}
 
 export interface TinkerChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -100,23 +123,36 @@ function neverConnected(e: unknown): boolean {
 
 /**
  * How a call asks for an answer without a reasoning phase. Tinker's
- * OpenAI-compatible endpoint takes true or false for the hybrid Qwen models,
- * and for a Thinking Machines model (Inkling) a level name or a number from 0
- * to 0.99, where "none" is 0.0, the level the runner trains and samples at.
- * A value the model does not take gets HTTP 400.
+ * OpenAI-compatible chat endpoint takes true or false for the hybrid Qwen
+ * models, and for a hybrid Thinking Machines model (Inkling 2 Mini) a level
+ * name or a number from 0 to 0.99, where "none" is 0.0, the level the runner
+ * trains and samples at. A pretrained base completion model (Inkling 2 Mini
+ * Base) has no thinking phase and uses /v1/completions with no reasoning_effort
+ * field (returns undefined). A value a chat model does not take gets HTTP 400.
  */
-export function tinkerReasoningEffort(baseModel: string | undefined): false | 'none' {
+export function tinkerReasoningEffort(baseModel: string | undefined): false | 'none' | undefined {
+  if (isBaseCompletionModel(baseModel)) return undefined
   return typeof baseModel === 'string' && Object.hasOwn(TINKER_PRICES, baseModel) && baseModel.startsWith('thinkingmachines/') ? 'none' : false
 }
 
 /** The body sent to Tinker for one call. Exported so a test can see exactly what leaves. */
 export function tinkerChatBody(input: TinkerChatInput): Record<string, unknown> {
+  const base = input.baseModel ?? input.adapterBase
+  if (isBaseCompletionModel(base)) {
+    return {
+      model: input.baseModel ?? input.samplerPath,
+      prompt: formatRoleColonPrompt(input.messages),
+      max_tokens: Math.max(1, Math.floor(input.maxTokens)),
+      ...(typeof input.temperature === 'number' ? { temperature: input.temperature } : {}),
+      stop: [...ROLE_COLON_STOPS],
+    }
+  }
   return {
     model: input.baseModel ?? input.samplerPath,
     messages: input.messages.map(m => ({ role: m.role, content: m.content })),
     max_completion_tokens: Math.max(1, Math.floor(input.maxTokens)),
     ...(typeof input.temperature === 'number' ? { temperature: input.temperature } : {}),
-    reasoning_effort: tinkerReasoningEffort(input.baseModel ?? input.adapterBase),
+    reasoning_effort: tinkerReasoningEffort(base),
   }
 }
 
@@ -149,9 +185,11 @@ export async function callTinkerChat(input: TinkerChatInput): Promise<TinkerChat
     return { ok: false, kind: 'not_configured', maybeServed: false, httpStatus: null, detail: 'not a base model the lab prices' }
   }
 
+  const base = input.baseModel ?? input.adapterBase
+  const isBase = isBaseCompletionModel(base)
   let response: Response
   try {
-    response = await fetch(TINKER_CHAT_URL, {
+    response = await fetch(tinkerEndpointUrl(base), {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(tinkerChatBody(input)),
@@ -184,8 +222,23 @@ export async function callTinkerChat(input: TinkerChatInput): Promise<TinkerChat
   }
   const d = data && typeof data === 'object' ? data as Record<string, unknown> : {}
   const choice = Array.isArray(d.choices) && d.choices[0] && typeof d.choices[0] === 'object' ? d.choices[0] as Record<string, unknown> : null
-  const message = choice && choice.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
-  if (!choice || !message) return { ok: false, kind: 'no_answer', maybeServed: true, httpStatus: response.status, detail: 'no choices in the answer' }
+  let content: string
+  let normalizedData: unknown = data
+  if (isBase) {
+    if (!choice || typeof choice.text !== 'string') {
+      return { ok: false, kind: 'no_answer', maybeServed: true, httpStatus: response.status, detail: 'no choices in the answer' }
+    }
+    content = choice.text.trimStart()
+    // Normalize /v1/completions choice.text into a chat-completion shape so callers like live-trained.ts work unchanged.
+    normalizedData = {
+      ...d,
+      choices: [{ ...choice, message: { role: 'assistant', content } }],
+    }
+  } else {
+    const message = choice && choice.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
+    if (!choice || !message) return { ok: false, kind: 'no_answer', maybeServed: true, httpStatus: response.status, detail: 'no choices in the answer' }
+    content = typeof message.content === 'string' ? message.content : ''
+  }
   const usage = d.usage && typeof d.usage === 'object' ? d.usage as Record<string, unknown> : {}
   const promptTokens = tokens(usage.prompt_tokens)
   const completionTokens = tokens(usage.completion_tokens)
@@ -193,8 +246,8 @@ export async function callTinkerChat(input: TinkerChatInput): Promise<TinkerChat
   const usageKnown = promptTokens !== null && promptTokens > 0 && completionTokens !== null
   if (!usageKnown) console.warn('[tinker] an answer carried no usable token counts; the most the call could cost is counted')
   return {
-    ok: true, httpStatus: response.status, data,
-    content: typeof message.content === 'string' ? message.content : '',
+    ok: true, httpStatus: response.status, data: normalizedData,
+    content,
     finishReason: choice.finish_reason === 'length' ? 'length' : 'stop',
     promptTokens: usageKnown ? promptTokens ?? 0 : 0, completionTokens: usageKnown ? completionTokens ?? 0 : 0, usageKnown,
   }

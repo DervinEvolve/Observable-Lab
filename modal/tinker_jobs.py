@@ -107,19 +107,25 @@ from modal.exception import OutputExpiredError
 
 APP_NAME = "oblab-tinker"
 
-# The base models this runner will train, and the chat format each is trained
+# The base models this runner will train, and the prompt format each is trained
 # and sampled in. For the Qwen models it is the cookbook's renderer without
 # the thinking block, so the adapter answers directly. Inkling 2 Mini has one
 # renderer, "tml_v0", with no switch for thinking; it takes a thinking effort
-# from 0.0 to just under 1.0 instead (RENDER_EFFORT below). The lab server has
-# the same four ids with their prices (api/_lib/tinker.ts). Any other base
-# model is refused.
+# from 0.0 to just under 1.0 instead (RENDER_EFFORT below). Inkling 2 Mini Base
+# is a pretrained base model with no chat template and no thinking phase, so it
+# uses the cookbook's plain "role_colon" renderer ("User:", "Assistant:", stop
+# "\n\nUser:"). The lab server has the same five ids with their prices
+# (api/_lib/tinker.ts). Any other base model is refused.
 RENDERERS = {
     "Qwen/Qwen3.5-4B": "qwen3_5_disable_thinking",
     "Qwen/Qwen3.5-9B": "qwen3_5_disable_thinking",
     "Qwen/Qwen3.6-35B-A3B": "qwen3_5_disable_thinking",
     "thinkingmachines/Inkling-2-Mini": "tml_v0",
+    "thinkingmachines/Inkling-2-Mini-Base": "role_colon",
 }
+
+# Pretrained base models with no chat template and no thinking phase.
+BASE_COMPLETION_MODELS = frozenset(["thinkingmachines/Inkling-2-Mini-Base"])
 
 # The tokenizer class each effort-taking renderer must wrap (tinker-cookbook 0.7.x, tml-renderers). Inkling 2 uses h200k.
 TOKENIZER_CLASS = {"tml_v0": "H200kBaseChatTokenizer"}
@@ -1935,13 +1941,15 @@ def answer_edges(tokens, decode):
     return head, len(tokens) - end
 
 
-def judge_render(prompt, other_prompt, example, weights, decode) -> list:
+def judge_render(prompt, other_prompt, example, weights, decode, check_effort: bool = True) -> list:
     """The checks of one renderer, from token lists. Returns [{"what", "ok"}]. Touches nothing.
 
     `prompt`: the generation prompt for RENDER_CHECK_USER at the runner's
-    effort. `other_prompt`: the same at a different effort. `example` and
-    `weights`: the training example for the same question with RENDER_CHECK_ANSWER,
-    one weight per token. `decode`: token ids to text.
+    effort (or for a base completion model, its role_colon prompt).
+    `other_prompt`: the same at a different effort (used only when check_effort
+    is True). `example` and `weights`: the training example for the same
+    question with RENDER_CHECK_ANSWER, one weight per token. `decode`: token
+    ids to text.
     """
     weighted = [i for i, w in enumerate(weights) if w > 0]
     first = weighted[0] if weighted else -1
@@ -1949,14 +1957,16 @@ def judge_render(prompt, other_prompt, example, weights, decode) -> list:
     trained_text = decode(trained) if trained else ""
     edges = answer_edges(trained, decode) if trained else None
     edges_ok = edges is not None and edges[0] <= RENDER_FORMAT_TOKENS and edges[1] <= RENDER_FORMAT_TOKENS
-    return [
-        {"what": "the generation prompt is not empty", "ok": len(prompt) > 0},
-        {"what": "a different effort gives a different prompt, so the effort is really sent", "ok": list(prompt) != list(other_prompt)},
+    checks = [{"what": "the generation prompt is not empty", "ok": len(prompt) > 0}]
+    if check_effort:
+        checks.append({"what": "a different effort gives a different prompt, so the effort is really sent", "ok": list(prompt) != list(other_prompt)})
+    checks.extend([
         {"what": "the generation prompt is the start of the training example, token for token", "ok": len(prompt) > 0 and list(example[:len(prompt)]) == list(prompt)},
         {"what": "training weighs nothing the sampling prompt already holds", "ok": first >= len(prompt) > 0},
         {"what": "the weighted tokens are the answer", "ok": RENDER_CHECK_ANSWER in trained_text},
         {"what": "the weights cover the answer and at most %d format tokens on each side of it" % RENDER_FORMAT_TOKENS, "ok": edges_ok},
-    ]
+    ])
+    return checks
 
 
 def judge_family(base_model: str, recommended, tokenizer_class) -> list:
@@ -2160,12 +2170,16 @@ def probe_report(completions: list, stop: list, decode, max_tokens: int) -> dict
 # The chat endpoint, as the lab server calls it (the owner's probe only)
 # ---------------------------------------------------------------------------
 
-# Tinker's OpenAI-compatible chat endpoint. The visitor chat, Compare With
-# Untrained and the Socratic lesson's student calls go through it from the lab
-# server (api/_lib/tinker-chat.ts); nothing in a training run does. The probe
-# builds its request the way that file does, and tests/fixtures/chat-probe-request.json
-# holds the request both must build, so a test fails when the two drift.
+# Tinker's OpenAI-compatible chat and completions endpoints. The visitor chat,
+# Compare With Untrained and the Socratic lesson's student calls go through
+# them from the lab server (api/_lib/tinker-chat.ts); nothing in a training run
+# does. The probe builds its request the way that file does, and
+# tests/fixtures/chat-probe-request.json holds the request both must build, so
+# a test fails when the two drift.
 TINKER_CHAT_URL = "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions"
+TINKER_COMPLETIONS_URL = "https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/completions"
+ROLE_COLON_STOPS = ["\n\nUser:"]
+ROLE_COLON_LABELS = {"system": "System", "user": "User", "assistant": "Assistant"}
 CHAT_PROBE_TIMEOUT_S = 90
 CHAT_PROBE_MAX_BYTES = 200_000
 CHAT_PROBE_CONTENT_CHARS = 2000
@@ -2179,13 +2193,36 @@ CHAT_PROBE_MAX_FIELDS = 24
 CHAT_PROBE_HEADERS = {"Accept": "*/*", "Accept-Language": "*", "Sec-Fetch-Mode": "cors", "User-Agent": "node"}
 
 
+def format_role_colon_prompt(messages: list) -> str:
+    """Formats messages as plain role-colon text matching api/_lib/tinker-chat.ts (formatRoleColonPrompt)."""
+    parts = ["%s: %s" % (ROLE_COLON_LABELS[m["role"]], m["content"]) for m in messages]
+    return "%s\n\nAssistant:" % "\n\n".join(parts) if parts else "Assistant:"
+
+
+def chat_probe_url(base_model: str) -> str:
+    """Which Tinker OpenAI-compatible endpoint serves this base model."""
+    return TINKER_COMPLETIONS_URL if isinstance(base_model, str) and base_model in BASE_COMPLETION_MODELS else TINKER_CHAT_URL
+
+
 def chat_reasoning_effort(base_model):
-    """How a chat call asks for a direct answer: "none" for a Thinking Machines model the lab prices, False for the others (tinkerReasoningEffort in api/_lib/tinker-chat.ts)."""
+    """How a chat call asks for a direct answer: None for a base completion model, "none" for a hybrid Thinking Machines model the lab prices, False for the others (tinkerReasoningEffort in api/_lib/tinker-chat.ts)."""
+    if isinstance(base_model, str) and base_model in BASE_COMPLETION_MODELS:
+        return None
     return "none" if isinstance(base_model, str) and base_model in RENDERERS and base_model.startswith("thinkingmachines/") else False
 
 
 def chat_probe_body(base_model: str, prompt: str, max_tokens: int, temperature=None) -> dict:
-    """The body of one chat call for an untrained base model, field for field as tinkerChatBody in api/_lib/tinker-chat.ts builds it."""
+    """The body of one call for an untrained base model, field for field as tinkerChatBody in api/_lib/tinker-chat.ts builds it."""
+    if isinstance(base_model, str) and base_model in BASE_COMPLETION_MODELS:
+        body = {
+            "model": base_model,
+            "prompt": format_role_colon_prompt([{"role": "user", "content": prompt}]),
+            "max_tokens": max(1, int(max_tokens)),
+        }
+        if temperature is not None:
+            body["temperature"] = temperature
+        body["stop"] = list(ROLE_COLON_STOPS)
+        return body
     body = {
         "model": base_model,
         "messages": [{"role": "user", "content": prompt}],
@@ -2257,14 +2294,23 @@ def _usage_numbers(usage, secrets) -> dict:
     return out
 
 
-def chat_probe_report(http_status: int, data, max_tokens: int, secrets=()) -> dict:
-    """What one answer of the chat endpoint held, field by field, bounded. Nothing of the request, and so nothing of the key, is in it."""
+def chat_probe_report(http_status: int, data, max_tokens: int, secrets=(), completions: bool = False) -> dict:
+    """What one answer of the chat or completions endpoint held, field by field, bounded. Nothing of the request, and so nothing of the key, is in it."""
     choices = data.get("choices") if isinstance(data, dict) else None
     choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
-    message = choice.get("message") if choice is not None and isinstance(choice.get("message"), dict) else None
-    if message is None:
-        return {"status": "failed", "max_tokens": max_tokens, "http_status": http_status, "reason": "the answer had no choices with a message"}
-    content = message.get("content")
+    if completions:
+        if choice is None or "text" not in choice:
+            return {"status": "failed", "max_tokens": max_tokens, "http_status": http_status, "reason": "the answer had no choices with text"}
+        content = choice.get("text")
+        message_fields = []
+        choice_fields = _other_fields(choice, ("text", "finish_reason"), secrets)
+    else:
+        message = choice.get("message") if choice is not None and isinstance(choice.get("message"), dict) else None
+        if message is None:
+            return {"status": "failed", "max_tokens": max_tokens, "http_status": http_status, "reason": "the answer had no choices with a message"}
+        content = message.get("content")
+        message_fields = _other_fields(message, ("content",), secrets)
+        choice_fields = _other_fields(choice, ("message", "finish_reason"), secrets)
     shown = content if isinstance(content, str) else json.dumps(content)
     finish = choice.get("finish_reason")
     return {
@@ -2275,14 +2321,14 @@ def chat_probe_report(http_status: int, data, max_tokens: int, secrets=()) -> di
         "content": _redact(shown, secrets)[:CHAT_PROBE_CONTENT_CHARS],
         "content_is": _kind_of(content),
         "content_cut": len(shown) > CHAT_PROBE_CONTENT_CHARS,
-        "message_fields": _other_fields(message, ("content",), secrets),
-        "choice_fields": _other_fields(choice, ("message", "finish_reason"), secrets),
+        "message_fields": message_fields,
+        "choice_fields": choice_fields,
         "usage": _usage_numbers(data.get("usage"), secrets),
     }
 
 
 def chat_probe_call(base_model: str, prompt: str, max_tokens: int, temperature, key: str, opener=None) -> dict:
-    """One call to the chat endpoint for an untrained base model, and what came back. Never raises.
+    """One call to the chat or completions endpoint for an untrained base model, and what came back. Never raises.
 
     The key goes into the Authorization header of this one request and nowhere
     else, trimmed as the lab server trims it (tinkerChat in api/_lib/tinker-chat.ts):
@@ -2292,9 +2338,10 @@ def chat_probe_call(base_model: str, prompt: str, max_tokens: int, temperature, 
     """
     secrets = _key_values(key)
     key = key.strip() if isinstance(key, str) else ""
+    is_base = isinstance(base_model, str) and base_model in BASE_COMPLETION_MODELS
     try:
         request = urllib.request.Request(
-            TINKER_CHAT_URL, data=json.dumps(chat_probe_body(base_model, prompt, max_tokens, temperature)).encode("utf-8"), method="POST",
+            chat_probe_url(base_model), data=json.dumps(chat_probe_body(base_model, prompt, max_tokens, temperature)).encode("utf-8"), method="POST",
             headers={**CHAT_PROBE_HEADERS, "Authorization": "Bearer %s" % key, "Content-Type": "application/json"},
         )
         try:
@@ -2320,14 +2367,16 @@ def chat_probe_call(base_model: str, prompt: str, max_tokens: int, temperature, 
             data = json.loads(raw.decode("utf-8"))
         except ValueError:
             return {"status": "failed", "max_tokens": max_tokens, "http_status": http_status, "reason": "the answer was not JSON"}
-        return chat_probe_report(http_status, data, max_tokens, secrets)
+        return chat_probe_report(http_status, data, max_tokens, secrets, completions=is_base)
     except Exception as error:  # noqa: BLE001
         return {"status": "failed", "max_tokens": max_tokens, "http_status": None, "reason": _redact("%s: %s" % (type(error).__name__, error), secrets)[:300]}
 
 
 def chat_probe(base_model: str, key: str, opener=None) -> dict:
-    """The chat endpoint part of the owner's probe: RAW_PROBE_PROMPT once at each of RAW_PROBE_CAPS. Never raises."""
-    request = {"url": TINKER_CHAT_URL, "reasoning_effort": chat_reasoning_effort(base_model), "temperature": RAW_PROBE_TEMPERATURE}
+    """The chat/completions endpoint part of the owner's probe: RAW_PROBE_PROMPT once at each of RAW_PROBE_CAPS. Never raises."""
+    request = {"url": chat_probe_url(base_model), "reasoning_effort": chat_reasoning_effort(base_model), "temperature": RAW_PROBE_TEMPERATURE}
+    if isinstance(base_model, str) and base_model in BASE_COMPLETION_MODELS:
+        request["stop"] = list(ROLE_COLON_STOPS)
     if not isinstance(key, str) or len(key.strip()) < 8:
         return {"status": "failed", "request": request, "reason": "no Tinker key in this container", "calls": []}
     calls = [chat_probe_call(base_model, RAW_PROBE_PROMPT, cap, RAW_PROBE_TEMPERATURE, key, opener) for cap in RAW_PROBE_CAPS]
@@ -2375,13 +2424,27 @@ class TinkerDeps:
     @staticmethod
     def check_render(base_model: str) -> dict:
         """Renders one made-up conversation for a base model and judges the result. No Tinker call, no key, no cost."""
-        from tinker_cookbook.renderers import TrainOnWhat
+        from tinker_cookbook.renderers import TrainOnWhat, get_renderer
 
         name = RENDERERS[base_model]
+        question = [{"role": "user", "content": RENDER_CHECK_USER}]
+        if base_model in BASE_COMPLETION_MODELS:
+            from tinker_cookbook.tokenizer_utils import get_tokenizer
+            renderer = get_renderer(name, get_tokenizer(base_model))
+            prompt = renderer.build_generation_prompt(question)
+            example, weights = renderer.build_supervised_example(
+                question + [{"role": "assistant", "content": RENDER_CHECK_ANSWER}], train_on_what=TrainOnWhat.LAST_ASSISTANT_MESSAGE)
+            decode = renderer.tokenizer.decode
+            checks = judge_render(prompt.to_ints(), prompt.to_ints(), example.to_ints(), [float(w) for w in weights.tolist()], decode, check_effort=False)
+            checks.append({"what": "the renderer provides a stop sequence", "ok": len(renderer.get_stop_sequences()) > 0})
+            return {
+                "status": "ok" if all(c["ok"] for c in checks) else "failed", "renderer": name, "effort": None,
+                "prompt_tokens": int(prompt.length), "prompt_text": decode(prompt.to_ints()), "checks": checks,
+                "trained_text": decode(trained_tokens(example.to_ints(), [float(w) for w in weights.tolist()])),
+            }
         if name not in RENDER_EFFORT:
             return {"status": "skipped", "renderer": name, "reason": "this renderer has no thinking effort to check"}
         renderer = TinkerDeps.open_renderer(base_model, None)
-        question = [{"role": "user", "content": RENDER_CHECK_USER}]
         prompt = renderer.build_generation_prompt(question)
         other = renderer.build_generation_prompt(question, effort=0.9)
         example, weights = renderer.build_supervised_example(

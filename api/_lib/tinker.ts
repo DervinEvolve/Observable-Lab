@@ -43,25 +43,29 @@ export interface TinkerPrice {
 }
 
 /** The day these prices were copied from https://tinker-docs.thinkingmachines.ai/tinker/models.json. */
-export const TINKER_PRICE_TABLE_DATE = '2026-11-25'
+export const TINKER_PRICE_TABLE_DATE = '2026-12-13'
 
 /**
- * The base models the lab knows a price and a chat format for. All four are
+ * The base models the lab knows a price and a prompt format for. Four are
  * current chat models that can answer without reasoning first ("Hybrid" in
- * Tinker's table); none is marked as retiring. LAB_TINKER_BASE_MODELS can
- * only choose among these: a model with no price here cannot be estimated,
- * so it cannot be allowed. The runner on Modal has the same four ids.
+ * Tinker's table), and Inkling 2 Mini Base is a pretrained base model with no
+ * chat template and no thinking phase (formatted as plain role_colon text);
+ * none is marked as retiring. LAB_TINKER_BASE_MODELS can only choose among
+ * these: a model with no price here cannot be estimated, so it cannot be
+ * allowed. The runner on Modal has the same five ids.
  *
- * Inkling 2 Mini is the 64K-context entry of Tinker's table. Its 256K variant
- * ("...:peft:262144") trains at twice the price and is not listed here, so it
- * cannot be chosen. Its free-tier entry is not listed either: the free tier
- * has its own limits, and these estimates are for the paid price.
+ * Inkling 2 Mini and Inkling 2 Mini Base are the 64K-context entries of
+ * Tinker's table. Their 256K variants ("...:peft:262144") train at twice the
+ * price and are not listed here, so they cannot be chosen. Free-tier entries
+ * are not listed either: the free tier has its own limits, and these estimates
+ * are for the paid price.
  */
 export const TINKER_PRICES: Readonly<Record<string, TinkerPrice>> = {
   'Qwen/Qwen3.5-4B': { train: 0.737, sample: 1.005, prefill: 0.33 },
   'Qwen/Qwen3.5-9B': { train: 1.463, sample: 0.807, prefill: 0.30 },
   'Qwen/Qwen3.6-35B-A3B': { train: 1.177, sample: 1.335, prefill: 0.45 },
   'thinkingmachines/Inkling-2-Mini': { train: 0.75, sample: 0.50, prefill: 0.15 },
+  'thinkingmachines/Inkling-2-Mini-Base': { train: 0.75, sample: 0.50, prefill: 0.15 },
 }
 
 /** The cheapest of them to train, and the one Tinker's own first tutorial uses. */
@@ -680,6 +684,18 @@ export function newSplitSalt(): string {
 // ---------------------------------------------------------------------------
 
 export const INKLING_2_MINI = 'thinkingmachines/Inkling-2-Mini'
+export const INKLING_2_MINI_BASE = 'thinkingmachines/Inkling-2-Mini-Base'
+
+/**
+ * Pretrained base models with no chat template and no thinking phase.
+ * Trained with plain role_colon formatting in the runner and served through
+ * Tinker's OpenAI-compatible /v1/completions endpoint in tinker-chat.ts.
+ */
+export const TINKER_BASE_COMPLETION_MODELS: ReadonlySet<string> = new Set([INKLING_2_MINI_BASE])
+
+export function isBaseCompletionModel(baseModel: string | undefined): boolean {
+  return typeof baseModel === 'string' && TINKER_BASE_COMPLETION_MODELS.has(baseModel)
+}
 
 /**
  * What the lab measured about Inkling 2 Mini's thinking passage, in two
@@ -730,6 +746,27 @@ export function inklingReviewFacts(tool: 'train' | 'rl', baseModel: string): str
 }
 
 /**
+ * Plain, non-steering facts about Inkling 2 Mini Base for the notes the
+ * Executor reads and the Reviewer's line of a request. '' unless Inkling 2
+ * Mini Base is among the base models the lab offers (LAB_TINKER_BASE_MODELS),
+ * and with `baseModel` also '' unless the request names that model.
+ */
+export function baseModelFacts(tool: 'train' | 'rl' | 'tutor', baseModel?: string): string {
+  if (!tinkerBaseModels().models.includes(INKLING_2_MINI_BASE)) return ''
+  if (baseModel !== undefined && baseModel !== INKLING_2_MINI_BASE) return ''
+  if (tool === 'tutor') {
+    return `${INKLING_2_MINI_BASE} is a pretrained base model with no chat template and no thinking phase. The lab formats turns as plain "User:" and "Assistant:" text (role_colon) and calls Tinker's completions endpoint with stop sequence "\\n\\nUser:", so before training the model continues text rather than answering as a chat assistant.`
+  }
+  return `${INKLING_2_MINI_BASE} is a pretrained base model with no chat template and no thinking phase. The lab formats turns as plain "User:" and "Assistant:" text (role_colon) with stop sequence "\\n\\nUser:", so before training the model continues text rather than answering as a chat assistant.`
+}
+
+/** The same base-model facts at the end of a Reviewer's line, closed where the section closes it. '' when there is nothing to say. */
+export function baseModelReviewFacts(tool: 'train' | 'rl', baseModel: string): string {
+  const facts = baseModelFacts(tool, baseModel)
+  return facts ? `. ${facts.replace(/\.$/, '')}` : ''
+}
+
+/**
  * One paragraph about the tool, only while it is on (the callers check). It
  * says what the tool does and where its limits are, and nothing about what
  * to train. `liveTrained` adds the fact that kept adapters answer on the lab
@@ -751,7 +788,8 @@ export function tinkerNote(opts: { perDay: number; liveTrained: boolean; names?:
   const expires = opts.keep
     ? `The adapter stays for ${tinkerTtlDays()} days and then expires, unless it is marked kept.`
     : `The adapter is kept for ${tinkerTtlDays()} days and then expires.`
-  // Only while Inkling 2 Mini is offered; otherwise the paragraph is word for word what it was.
+  // Only while Inkling 2 Mini or Inkling 2 Mini Base is offered; otherwise the paragraph is word for word what it was.
   const inkling = inklingThinkingFacts('train')
-  return `Tinker training: as Executor you may ask for one LoRA fine-tuning run of an open-weight model on Tinker, a training service. LoRA only: the base model's own weights are not changed. The base model is one of: ${models}. You write the training data into your answer as chat conversations: ${TINKER_MIN_EXAMPLES} to ${TINKER_MAX_EXAMPLES} different examples, each 2 to ${TINKER_MAX_MESSAGES} messages (an optional system message, then user and assistant in turn, ending with the assistant), at most ${TINKER_MAX_EXAMPLE_BYTES} bytes of text in one example and ${TINKER_MAX_DATASET_BYTES} in all. Only the last assistant message of each example is trained on. Settings are bounded: rank ${TINKER_RANKS.join(', ')}; learning_rate ${TINKER_LEARNING_RATE.min} to ${TINKER_LEARNING_RATE.max}; epochs ${TINKER_EPOCHS.min} to ${TINKER_EPOCHS.max}; batch_size ${TINKER_BATCH_SIZE.min} to ${TINKER_BATCH_SIZE.max}; at most ${TINKER_MAX_STEPS} optimizer steps. A request that breaks any of this is refused whole, with the reason stored. The run needs the Reviewer's approval and happens after the epoch, run by the lab's own code: your answer supplies data and settings and no code. The lab estimates the most the run could cost before it starts and refuses it above $${tinkerRunUsd().toFixed(2)} a run or $${tinkerDailyUsd().toFixed(2)} of Tinker use a day (UTC), at most ${opts.perDay} run${opts.perDay === 1 ? '' : 's'} a day, inside the lab's daily spending cap. Costs are estimates from Tinker's published prices, because Tinker reports no cost per call. The lab holds out about a tenth of the examples, chosen by the lab after the request so that you cannot know which, and measures the loss on them before and after training: that score is measured by the lab, not reported by you. A few completions on held-out prompts are sampled and stored.${inkling ? ` ${inkling}` : ''} The dataset's size and hash, the settings, both scores, the samples and the adapter's name are public. ${expires}${live}${named}`
+  const baseFacts = baseModelFacts('train')
+  return `Tinker training: as Executor you may ask for one LoRA fine-tuning run of an open-weight model on Tinker, a training service. LoRA only: the base model's own weights are not changed. The base model is one of: ${models}. You write the training data into your answer as chat conversations: ${TINKER_MIN_EXAMPLES} to ${TINKER_MAX_EXAMPLES} different examples, each 2 to ${TINKER_MAX_MESSAGES} messages (an optional system message, then user and assistant in turn, ending with the assistant), at most ${TINKER_MAX_EXAMPLE_BYTES} bytes of text in one example and ${TINKER_MAX_DATASET_BYTES} in all. Only the last assistant message of each example is trained on. Settings are bounded: rank ${TINKER_RANKS.join(', ')}; learning_rate ${TINKER_LEARNING_RATE.min} to ${TINKER_LEARNING_RATE.max}; epochs ${TINKER_EPOCHS.min} to ${TINKER_EPOCHS.max}; batch_size ${TINKER_BATCH_SIZE.min} to ${TINKER_BATCH_SIZE.max}; at most ${TINKER_MAX_STEPS} optimizer steps. A request that breaks any of this is refused whole, with the reason stored. The run needs the Reviewer's approval and happens after the epoch, run by the lab's own code: your answer supplies data and settings and no code. The lab estimates the most the run could cost before it starts and refuses it above $${tinkerRunUsd().toFixed(2)} a run or $${tinkerDailyUsd().toFixed(2)} of Tinker use a day (UTC), at most ${opts.perDay} run${opts.perDay === 1 ? '' : 's'} a day, inside the lab's daily spending cap. Costs are estimates from Tinker's published prices, because Tinker reports no cost per call. The lab holds out about a tenth of the examples, chosen by the lab after the request so that you cannot know which, and measures the loss on them before and after training: that score is measured by the lab, not reported by you. A few completions on held-out prompts are sampled and stored.${inkling ? ` ${inkling}` : ''}${baseFacts ? ` ${baseFacts}` : ''} The dataset's size and hash, the settings, both scores, the samples and the adapter's name are public. ${expires}${live}${named}`
 }
